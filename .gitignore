@@ -23,6 +23,7 @@ Thumbs.db
 interior-backend/node_modules/
 interior-backend/.env
 interior-backend/.env.*
+!interior-backend/.env.example
 interior-backend/uploads/
 interior-backend/logs/
 interior-backend/*.log
@@ -33,6 +34,8 @@ interior-backend/*.log
 interiro-frontend/node_modules/
 interiro-frontend/.env
 interiro-frontend/.env.*
+!interiro-frontend/.env.example
+!interiro-frontend/.env.production.example
 interiro-frontend/dist/
 interiro-frontend/.cache/
 
