@@ -27,5 +27,10 @@ const commentSchema = new Schema({
   },
 });
 
+
+// Indexes for the queries the app runs most (lookups by project / client).
+commentSchema.index({ projectId: 1, receivedDate: -1 });
+commentSchema.index({ resolved: 1 });
+
 const commentModel = mongoose.model('comment', commentSchema);
 module.exports = { commentModel };

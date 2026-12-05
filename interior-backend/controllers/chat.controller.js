@@ -1,13 +1,10 @@
-const cloudinary = require('cloudinary').v2;
 const { chatMessageModel } = require('../models/chatMessageModel');
 const { directMessageModel } = require('../models/directMessageModel');
+const { userModel } = require('../models/userModel');
+const { projectModel } = require('../models/projectModel');
+const { uploadMediaFiles } = require('../utils/cloudinary');
 
-// ── AI Chatbot (existing) ──────────────────────────────────────────────────
-
-module.exports.getconnectingSocket = async (req, res) => {
-  const id = req.params.id;
-  res.render('chatbot', { userId: id });
-};
+// ── AI Chatbot logs (admin) ────────────────────────────────────────────────
 
 // GET /chat/conversations — all clients who have chatted (AI), with last message
 module.exports.getAllConversationsController = async (req, res) => {
@@ -27,8 +24,6 @@ module.exports.getAllConversationsController = async (req, res) => {
       { $sort: { lastAt: -1 } },
     ]);
 
-    const { userModel } = require('../models/userModel');
-    const { projectModel } = require('../models/projectModel');
 
     const populated = await Promise.all(
       conversations.map(async (c) => {
@@ -91,8 +86,6 @@ module.exports.getDMConversationsController = async (req, res) => {
       { $sort: { lastAt: -1 } },
     ]);
 
-    const { userModel } = require('../models/userModel');
-    const { projectModel } = require('../models/projectModel');
 
     const populated = await Promise.all(
       conversations.map(async (c) => {
@@ -138,7 +131,6 @@ module.exports.getDMHistoryController = async (req, res) => {
 // GET /chat/dm/my — client's own DM history
 module.exports.getMyDMHistoryController = async (req, res) => {
   try {
-    const { userModel } = require('../models/userModel');
     const user = await userModel.findOne({ email: req.user.email }).lean();
     if (!user) return res.status(404).json({ message: 'User not found' });
 
@@ -159,22 +151,7 @@ module.exports.uploadDMImagesController = async (req, res) => {
     return res.status(400).json({ message: 'No files uploaded' });
   }
   try {
-    const uploadBuffer = (buffer, publicId) =>
-      new Promise((resolve, reject) => {
-        const stream = cloudinary.uploader.upload_stream(
-          { public_id: publicId, resource_type: 'image', folder: 'chat_images' },
-          (err, result) => { if (err) reject(err); else resolve(result); }
-        );
-        stream.end(buffer);
-      });
-
-    const urls = await Promise.all(
-      req.files.map((file, i) =>
-        uploadBuffer(file.buffer, `chat_${Date.now()}_${i}`)
-          .then(r => r.secure_url)
-      )
-    );
-
+    const urls = await uploadMediaFiles(req.files, 'chat');
     return res.status(200).json({ urls });
   } catch (error) {
     console.error('[DM UPLOAD ERROR]', error);

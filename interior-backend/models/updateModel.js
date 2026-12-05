@@ -75,5 +75,9 @@ const validateUpdate = (update) =>{
 return updateJoiSchema.validate(update);
 }
 
+
+// Indexes for the queries the app runs most (lookups by project / client).
+updateSchema.index({ projectId: 1, createdAt: -1 });
+
 const update = mongoose.model('dailyupdate', updateSchema)
 module.exports = {updateModel : update, validateUpdate}

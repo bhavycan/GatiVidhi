@@ -1,42 +1,22 @@
-const cloudinary = require('cloudinary').v2;
 const { arDesignModel } = require('../models/arDesignModel');
-const uploadToCloudinary = require('../utils/cloudinary.multer');
+const { projectModel } = require('../models/projectModel');
+const { userModel } = require('../models/userModel');
+const { uploadRawFile, deleteCloudinaryUrls } = require('../utils/cloudinary');
 
-// For raw uploads, public_id includes the file extension — keep it
-const extractRawPublicId = (url) => {
-  try {
-    const parts = url.split('/');
-    const uploadIndex = parts.indexOf('upload');
-    if (uploadIndex === -1) return null;
-    let startIndex = uploadIndex + 1;
-    if (/^v\d+$/.test(parts[startIndex])) startIndex++;
-    return parts.slice(startIndex).join('/');
-  } catch {
-    return null;
-  }
-};
+const isGlb = (file) => /\.glb$/i.test(file?.originalname || '');
 
-const deleteFromCloudinary = async (url) => {
-  const publicId = extractRawPublicId(url);
-  if (!publicId) return;
-  await cloudinary.uploader.destroy(publicId, { resource_type: 'raw' }).catch(() => {});
-};
-
+// POST /ar/upload — admin uploads a .glb model for a project
 module.exports.uploadArDesignController = async (req, res) => {
   const { projectId, title } = req.body;
-  if (!projectId || !title) return res.status(400).send('Project and title are required');
+  if (!projectId || !title?.trim()) return res.status(400).send('Project and title are required');
   if (!req.file) return res.status(400).send('GLB file is required');
+  if (!isGlb(req.file)) return res.status(400).send('Only .glb files are supported');
 
   try {
-    const dataURI = `data:application/octet-stream;base64,${req.file.buffer.toString('base64')}`;
-    const result = await uploadToCloudinary(dataURI, `ar-designs/${Date.now()}-${req.file.originalname}`, 'raw');
+    if (!(await projectModel.exists({ _id: projectId }))) return res.status(404).send('Project not found');
 
-    const design = await arDesignModel.create({
-      projectId,
-      title: title.trim(),
-      glbUrl: result.secure_url
-    });
-
+    const glbUrl = await uploadRawFile(req.file, 'ar-designs', 'glb');
+    const design = await arDesignModel.create({ projectId, title: title.trim(), glbUrl });
     res.status(201).json(design);
   } catch (err) {
     console.error('[AR UPLOAD ERROR]', err);
@@ -44,33 +24,44 @@ module.exports.uploadArDesignController = async (req, res) => {
   }
 };
 
+// GET /ar/project/:projectId — admin lists designs of any project
 module.exports.getArDesignsByProjectController = async (req, res) => {
-  const { projectId } = req.params;
   try {
-    const designs = await arDesignModel.find({ projectId }).sort({ createdAt: -1 });
+    const designs = await arDesignModel.find({ projectId: req.params.projectId }).sort({ createdAt: -1 });
     res.json(designs);
   } catch (err) {
+    console.error('[AR LIST ERROR]', err);
     res.status(500).send('Failed to fetch AR designs');
   }
 };
 
+// GET /ar/my — client lists designs of their own project
+module.exports.getMyArDesignsController = async (req, res) => {
+  try {
+    const user = await userModel.findOne({ email: req.user.email }).select('_id').lean();
+    const project = user ? await projectModel.findOne({ clientId: user._id }).select('_id').lean() : null;
+    if (!project) return res.json([]);
+    const designs = await arDesignModel.find({ projectId: project._id }).sort({ createdAt: -1 });
+    res.json(designs);
+  } catch (err) {
+    console.error('[AR MY LIST ERROR]', err);
+    res.status(500).send('Failed to fetch AR designs');
+  }
+};
+
+// PATCH /ar/replace/:id — admin swaps the .glb file of an existing design
 module.exports.replaceArDesignController = async (req, res) => {
-  const { id } = req.params;
   if (!req.file) return res.status(400).send('GLB file is required');
+  if (!isGlb(req.file)) return res.status(400).send('Only .glb files are supported');
 
   try {
-    const design = await arDesignModel.findById(id);
+    const design = await arDesignModel.findById(req.params.id);
     if (!design) return res.status(404).send('Design not found');
 
-    // Delete old file from Cloudinary
-    await deleteFromCloudinary(design.glbUrl);
-
-    // Upload new file
-    const dataURI = `data:application/octet-stream;base64,${req.file.buffer.toString('base64')}`;
-    const result = await uploadToCloudinary(dataURI, `ar-designs/${Date.now()}-${req.file.originalname}`, 'raw');
-
-    design.glbUrl = result.secure_url;
+    const oldUrl = design.glbUrl;
+    design.glbUrl = await uploadRawFile(req.file, 'ar-designs', 'glb');
     await design.save();
+    deleteCloudinaryUrls([oldUrl]).catch(() => {});
 
     res.json(design);
   } catch (err) {
@@ -79,17 +70,15 @@ module.exports.replaceArDesignController = async (req, res) => {
   }
 };
 
+// DELETE /ar/:id — admin removes a design and its file
 module.exports.deleteArDesignController = async (req, res) => {
-  const { id } = req.params;
   try {
-    const design = await arDesignModel.findById(id);
+    const design = await arDesignModel.findByIdAndDelete(req.params.id);
     if (!design) return res.status(404).send('Design not found');
-
-    await deleteFromCloudinary(design.glbUrl);
-    await arDesignModel.findByIdAndDelete(id);
-
+    deleteCloudinaryUrls([design.glbUrl]).catch(() => {});
     res.json({ success: true });
   } catch (err) {
+    console.error('[AR DELETE ERROR]', err);
     res.status(500).send('Delete failed');
   }
 };

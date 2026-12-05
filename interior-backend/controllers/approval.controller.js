@@ -2,12 +2,13 @@ const path = require('path');
 const { approvalModel } = require('../models/approvalModel');
 const { projectModel } = require('../models/projectModel');
 const { userModel } = require('../models/userModel');
-const uploadImage = require('../utils/cloudinary.multer');
+const { uploadMediaFiles } = require('../utils/cloudinary');
 const sendEmail = require('../utils/emailNotification');
+const brand = require('../config/brand');
 
 // POST /approval/create
 module.exports.createApprovalController = async (req, res) => {
-  const { projectId, projectName, title, date, priority, note } = req.body;
+  const { projectId, title, date, priority, note } = req.body;
 
   if (!projectId || !title || !date || !priority) {
     return res.status(400).json({ message: 'projectId, title, date, and priority are required' });
@@ -17,15 +18,7 @@ module.exports.createApprovalController = async (req, res) => {
     const project = await projectModel.findById(projectId);
     if (!project) return res.status(404).json({ message: 'Project not found' });
 
-    // Upload images to Cloudinary
-    const imageUrls = await Promise.all(
-      (req.files || []).map(async (file) => {
-        const b64 = Buffer.from(file.buffer).toString('base64');
-        const dataURI = `data:${file.mimetype};base64,${b64}`;
-        const { secure_url } = await uploadImage(dataURI, `approval_${projectName}_${Date.now()}`);
-        return secure_url;
-      })
-    );
+    const imageUrls = await uploadMediaFiles(req.files, 'approvals');
 
     const approval = await approvalModel.create({
       projectId,
@@ -52,34 +45,28 @@ module.exports.createApprovalController = async (req, res) => {
 
     console.log(`[APPROVAL CREATED] project: "${project.projectName}" | title: "${title}" | priority: "${priority}" | id: ${approval._id}`);
 
-    // Send email notification to client
-    try {
-      const clientUser = await userModel.findById(project.clientId).select('name email');
-      if (clientUser && clientUser.email) {
+    // Email the client in the background — the request does not wait for SMTP.
+    userModel.findById(project.clientId).select('name email').lean()
+      .then((clientUser) => {
+        if (!clientUser?.email) return;
         const approvalDate = new Date(date);
-        const formattedDate = !isNaN(approvalDate)
-          ? approvalDate.toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })
-          : 'N/A';
-
-        const userDetail = {
-          name: clientUser.name || 'Client',
-          email: clientUser.email,
-          subject: `Approval Required: ${title} — ${project.projectName}`,
-          projectName: project.projectName,
-          title,
-          priority: priority.toLowerCase(),
-          note: note || '',
-          date: formattedDate,
-        };
-
-        console.log(`[APPROVAL EMAIL] Sending to: ${clientUser.email}`);
-        await sendEmail(userDetail, path.join(__dirname, '../views/approvalEmail.ejs'));
-        console.log(`[APPROVAL EMAIL] Sent successfully to: ${clientUser.email}`);
-      }
-    } catch (emailError) {
-      // Email failure should not block the creation response
-      console.error('[APPROVAL CREATE EMAIL ERROR]', emailError.message || emailError);
-    }
+        return sendEmail(
+          {
+            name: clientUser.name || 'Client',
+            email: clientUser.email,
+            subject: `Approval needed: ${title} — ${project.projectName}`,
+            projectName: project.projectName,
+            title,
+            priority: priority.toLowerCase(),
+            note: note || '',
+            date: !isNaN(approvalDate)
+              ? approvalDate.toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })
+              : 'N/A',
+          },
+          'approval'
+        );
+      })
+      .catch((emailError) => console.error('[APPROVAL CREATE EMAIL ERROR]', emailError.message || emailError));
 
     return res.status(201).json({ approval });
   } catch (error) {
@@ -142,7 +129,7 @@ module.exports.sendApprovalReminderController = async (req, res) => {
     const userDetail = {
       name: user.name || 'Client',
       email: user.email,
-      subject: `Action Required: Approval Needed for ${project.projectName}`,
+      subject: `Reminder: approval needed for ${project.projectName} — ${brand.companyName}`,
       projectName: project.projectName,
       title: approval.title || 'Untitled',
       priority: approval.priority || 'low',
@@ -153,7 +140,7 @@ module.exports.sendApprovalReminderController = async (req, res) => {
     console.log(`[APPROVAL EMAIL] Attempting to send reminder to: ${user.email} | approval: ${approval._id}`);
 
     try {
-      await sendEmail(userDetail, path.join(__dirname, '../views/approvalEmail.ejs'));
+      await sendEmail({ ...userDetail, isReminder: true }, 'approval');
       console.log(`[APPROVAL EMAIL] Successfully sent to: ${user.email}`);
     } catch (emailError) {
       console.error('[APPROVAL EMAIL SEND FAILED]', emailError.message || emailError);
@@ -188,15 +175,7 @@ module.exports.editApprovalController = async (req, res) => {
     const approval = await approvalModel.findById(id);
     if (!approval) return res.status(404).json({ message: 'Approval not found' });
 
-    // Upload any newly added images
-    const newImageUrls = await Promise.all(
-      (req.files || []).map(async (file) => {
-        const b64 = Buffer.from(file.buffer).toString('base64');
-        const dataURI = `data:${file.mimetype};base64,${b64}`;
-        const { secure_url } = await uploadImage(dataURI, `approval_edit_${approval.projectName}_${Date.now()}`);
-        return secure_url;
-      })
-    );
+    const newImageUrls = await uploadMediaFiles(req.files, 'approvals');
 
     approval.title = title;
     approval.date = new Date(date);
@@ -206,7 +185,14 @@ module.exports.editApprovalController = async (req, res) => {
       approval.images = [...approval.images, ...newImageUrls];
     }
     approval.status = 'pending';
+    approval.respondedAt = null;
+    approval.adminSeen = false;
     await approval.save();
+
+    await projectModel.updateOne(
+      { _id: approval.projectId },
+      { $push: { notifications: { type: 'approval', message: `Approval updated and needs your review: ${title}` } } }
+    );
 
     console.log(`[APPROVAL EDITED] approval: ${approval._id} | new status: pending`);
 
@@ -237,53 +223,41 @@ module.exports.getApprovalsForClientController = async (req, res) => {
   }
 };
 
-// POST /approval/approve/:id  (client approves with optional note)
-module.exports.approveApprovalController = async (req, res) => {
+// Shared by approve/reject: the client may only respond to pending approvals on their own project.
+const respondToApproval = (status) => async (req, res) => {
   const { id } = req.params;
   const { clientNote } = req.body;
 
   try {
+    const user = await userModel.findOne({ email: req.user.email }).select('_id');
+    if (!user) return res.status(404).json({ message: 'User not found' });
+
     const approval = await approvalModel.findById(id);
     if (!approval) return res.status(404).json({ message: 'Approval not found' });
 
-    approval.status = 'approved';
-    approval.clientNote = clientNote || '';
+    const project = await projectModel.findOne({ _id: approval.projectId, clientId: user._id }).select('_id');
+    if (!project) return res.status(403).json({ message: 'This approval does not belong to your project' });
+    if (approval.status !== 'pending') return res.status(400).json({ message: `Approval was already ${approval.status}` });
+
+    approval.status = status;
+    approval.clientNote = (clientNote || '').slice(0, 1000);
     approval.respondedAt = new Date();
     approval.adminSeen = false;
     await approval.save();
 
-    console.log(`[APPROVAL APPROVED] approval: ${approval._id}`);
-
+    console.log(`[APPROVAL ${status.toUpperCase()}] approval: ${approval._id}`);
     return res.status(200).json({ approval });
   } catch (error) {
-    console.error('[APPROVAL APPROVE ERROR]', error);
+    console.error(`[APPROVAL ${status.toUpperCase()} ERROR]`, error);
     return res.status(500).json({ message: 'Something went wrong' });
   }
 };
+
+// POST /approval/approve/:id  (client approves with optional note)
+module.exports.approveApprovalController = respondToApproval('approved');
 
 // POST /approval/reject/:id  (client rejects with optional note)
-module.exports.rejectApprovalController = async (req, res) => {
-  const { id } = req.params;
-  const { clientNote } = req.body;
-
-  try {
-    const approval = await approvalModel.findById(id);
-    if (!approval) return res.status(404).json({ message: 'Approval not found' });
-
-    approval.status = 'rejected';
-    approval.clientNote = clientNote || '';
-    approval.respondedAt = new Date();
-    approval.adminSeen = false;
-    await approval.save();
-
-    console.log(`[APPROVAL REJECTED] approval: ${approval._id}`);
-
-    return res.status(200).json({ approval });
-  } catch (error) {
-    console.error('[APPROVAL REJECT ERROR]', error);
-    return res.status(500).json({ message: 'Something went wrong' });
-  }
-};
+module.exports.rejectApprovalController = respondToApproval('rejected');
 
 // GET /approval/all — admin gets all approvals across all projects
 module.exports.getAllApprovalsController = async (req, res) => {

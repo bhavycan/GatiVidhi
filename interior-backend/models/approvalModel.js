@@ -62,5 +62,10 @@ const approvalSchema = new Schema({
   },
 });
 
+
+// Indexes for the queries the app runs most (lookups by project / client).
+approvalSchema.index({ projectId: 1, createdAt: -1 });
+approvalSchema.index({ status: 1, adminSeen: 1 });
+
 const approvalModel = mongoose.model('approval', approvalSchema);
 module.exports = { approvalModel };

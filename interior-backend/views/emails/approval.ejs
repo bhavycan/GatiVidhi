@@ -1,0 +1,11 @@
+<%- ui.heading(user.isReminder ? 'Reminder: your approval is needed' : 'Your approval is needed') %>
+<p style="margin:0 0 14px;">Hi <%= user.name %>,</p>
+<p style="margin:0 0 14px;">Please review the following item for your project <strong><%= user.projectName %></strong> so we can keep the work on schedule.</p>
+<%- ui.details([
+  ['Item', user.title],
+  ['Needed by', user.date],
+  ['Priority', String(user.priority || '').replace(/^./, (c) => c.toUpperCase())],
+  ...(user.note ? [['Note from our team', user.note]] : []),
+]) %>
+<%- ui.button('Review & respond', brand.appLink('/user/approval')) %>
+<p style="margin:0; color:#6b5f7a; font-size:14px;">You can approve it, or reject it with a note telling us what you would like changed.</p>

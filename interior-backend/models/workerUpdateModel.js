@@ -10,5 +10,10 @@ const workerUpdateSchema = new mongoose.Schema({
   status: { type: String, enum: ['pending', 'used', 'retake'], default: 'pending' },
 });
 
+
+// Indexes for the queries the app runs most (lookups by project / client).
+workerUpdateSchema.index({ projectId: 1, date: -1 });
+workerUpdateSchema.index({ workerId: 1, date: -1 });
+
 const WorkerUpdate = mongoose.model('workerupdate', workerUpdateSchema);
 module.exports = { workerUpdateModel: WorkerUpdate };

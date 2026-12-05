@@ -2,53 +2,40 @@ const {projectModel} = require('../models/projectModel');
 const {updateModel} = require('../models/updateModel');
 const {userModel} = require('../models/userModel');
 const {taskListModel} = require('../models/taskListModel');
-const uploadToCloudinary = require('../utils/cloudinary.multer');
+const { splitMedia, uploadMediaFiles } = require('../utils/cloudinary');
 
-const VIDEO_MIMETYPES = ['video/mp4', 'video/quicktime', 'video/webm', 'video/x-msvideo', 'video/avi'];
+// Form fields arrive as a single string or an array depending on how many values were sent.
+const toArray = (value) => (value ? (Array.isArray(value) ? value : [value]) : []);
+
+const parseRooms = (activeRooms) => {
+    if (Array.isArray(activeRooms)) return activeRooms;
+    if (!activeRooms) return [];
+    try {
+        const parsed = JSON.parse(activeRooms);
+        return Array.isArray(parsed) ? parsed : [];
+    } catch {
+        return [];
+    }
+};
 
 module.exports.updateCreateController = async(req,res)=>{
     const {projectName , workDone, workLeft, notes, task, activeRooms, existingImages, existingVideos} = req.body;
-    if(!projectName || !workDone || !workLeft || !notes) {return res.status(400).send("Invalid Entry")}
+    if(!projectName || !workDone || !workLeft || !notes) {return res.status(400).send("Project, work done, work left and notes are required")}
 
 try {
     let project = await projectModel.findOne({projectName : projectName});
-    if(!project) return res.status(400).send("The Project does Not exist");
+    if(!project) return res.status(400).send("Project not found");
     const projectId = project._id;
 
-    const allFiles = req.files || [];
-    const imageFiles = allFiles.filter(f => !VIDEO_MIMETYPES.includes(f.mimetype));
-    const videoFiles = allFiles.filter(f => VIDEO_MIMETYPES.includes(f.mimetype));
+    const { images, videos } = splitMedia(req.files);
+    const [uploadedImageUrls, uploadedVideoUrls] = await Promise.all([
+        uploadMediaFiles(images, 'updates'),
+        uploadMediaFiles(videos, 'updates'),
+    ]);
 
-    // Upload new images
-    const uploadedImageUrls = await Promise.all(
-        imageFiles.map(async(file)=>{
-            const b64 = Buffer.from(file.buffer).toString("base64");
-            const dataURI = "data:" + file.mimetype + ";base64," + b64;
-            const { secure_url } = await uploadToCloudinary(dataURI, `${projectName}_img_${Date.now()}`, 'image');
-            return secure_url;
-        })
-    );
-
-    // Upload new videos
-    const uploadedVideoUrls = await Promise.all(
-        videoFiles.map(async(file)=>{
-            const b64 = Buffer.from(file.buffer).toString("base64");
-            const dataURI = "data:" + file.mimetype + ";base64," + b64;
-            const { secure_url } = await uploadToCloudinary(dataURI, `${projectName}_vid_${Date.now()}`, 'video');
-            return secure_url;
-        })
-    );
-
-    // Merge with any pre-existing URLs (from worker updates)
-    const existingUrls = existingImages
-      ? (Array.isArray(existingImages) ? existingImages : [existingImages])
-      : [];
-    const imageUrls = [...existingUrls, ...uploadedImageUrls];
-
-    const existingVideoUrls = existingVideos
-      ? (Array.isArray(existingVideos) ? existingVideos : [existingVideos])
-      : [];
-    const videoUrls = [...existingVideoUrls, ...uploadedVideoUrls];
+    // Merge with any pre-existing URLs (photos/videos taken over from worker updates)
+    const imageUrls = [...toArray(existingImages), ...uploadedImageUrls];
+    const videoUrls = [...toArray(existingVideos), ...uploadedVideoUrls];
 
     if (imageUrls.length < 1) return res.status(400).send("At least one image is required");
 
@@ -60,7 +47,7 @@ try {
         task: task || null,
         images : imageUrls,
         videos: videoUrls,
-        activeRooms: Array.isArray(activeRooms) ? activeRooms : (activeRooms ? JSON.parse(activeRooms) : [])
+        activeRooms: parseRooms(activeRooms)
     })
 
     console.log(`[UPDATE CREATED] project: "${projectName}" | task: "${task || 'none'}" | images: ${imageUrls.length} | videos: ${uploadedVideoUrls.length} | updateId: ${update._id}`);
@@ -82,7 +69,7 @@ try {
     
 } catch (error) {
     console.error(error)
-    res.status(500).send("Something Went Wrong")
+    res.status(500).send("Something went wrong")
 }
 
 
@@ -95,18 +82,18 @@ module.exports.updateDeleteController = async(req,res)=>{
 
 try {
     let update = await updateModel.findOne({_id: id})
-    if(!update) return res.status(400).send("Update does not exist")
+    if(!update) return res.status(400).send("Update not found")
     await updateModel.deleteOne({_id : id});
 
     let project = await projectModel.findOne({_id : update.projectId});
-    if(!project) return res.status(400).send("Associated Project Does not exist!")
+    if(!project) return res.status(400).send("Project not found")
     project.updates =  project.updates.filter((update) => {
         return update.toString() !== id.toString()
  })
     await project.save()
 
     
-    res.status(200).send("Update Deleted Succesfully");
+    res.status(200).send("Update deleted");
 } catch (error) {
     console.error(error)
     res.status(500).send("Something went wrong")

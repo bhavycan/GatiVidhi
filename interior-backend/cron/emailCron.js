@@ -1,58 +1,40 @@
+// Every Monday 09:00 (server time): for each ongoing project, generate the
+// AI weekly report (if one is due and there were updates) and email the client.
 const cron = require('node-cron');
-const moment = require('moment');
-const path = require('path');
 const { projectModel } = require('../models/projectModel');
-const isNewWeek = require('../utils/checkNewWeek');
-const { reportModel } = require('../models/reportModel');
-const sendEmail = require('../utils/emailNotification');
-const {userModel} = require('../models/userModel');
-const createReport = require('../utils/aiReportGeneration');
+const { createReport, publishReport, emailReport } = require('../utils/aiReportGeneration');
 
-const emailCron = cron.schedule('0 9 * * 1', async () => {
-  const allProjects = await projectModel.find({ status: "ongoing" });
+const runWeeklyReports = async () => {
+  const projects = await projectModel.find({ status: 'ongoing' }).select('_id projectName').lean();
+  console.log(`[WEEKLY REPORTS] Checking ${projects.length} ongoing project(s)`);
 
-  for (const project of allProjects) {
-    let newweek = true;
-   
-
-    const latestReport = await reportModel
-      .findOne({ projectId: project._id })
-      .sort({ PublishedDate: -1 });
-
-    if (latestReport) {
-      const date = new Date(latestReport.PublishedDate);
-      newweek = isNewWeek(date);
-    }
-
-    if (newweek && latestReport) {
-    const reporttext = await createReport(project._id)
-    const report = await reportModel.create({
-      projectId: project._id,
-      summary: reporttext,
-      PublishedDate: new Date(),
-    });
-    console.log("new report generated")
-      console.log(`Email should be sent for ${project.projectName}`);
-      
-      const user = await userModel.findById(project.clientId);
-      if (!user) {
-        console.warn(`No user found for project: ${project.projectName}`);
+  for (const project of projects) {
+    try {
+      const result = await createReport(project._id);
+      if (result.skipped) {
+        console.log(`[WEEKLY REPORTS] Skipped "${project.projectName}": ${result.skipped}`);
         continue;
       }
 
-      const userDetail = {
-        name: user.name,
-        email: user.email,
-        subject: "Your Weekly Home Makeover Report",
-        date: moment().format("MMMM Do YYYY, h:mm a"),
-        url: 'https://coopswing.ca/'
-      };
-
-      await sendEmail(userDetail, path.join(__dirname, '../views/reportEmail.ejs'));
-    } else {
-      console.log(`No email needed for ${project.projectName}`);
+      await publishReport(project._id, result.text);
+      if (!(await emailReport(project._id, result.text))) {
+        console.warn(`[WEEKLY REPORTS] No client email for "${project.projectName}"`);
+        continue;
+      }
+      console.log(`[WEEKLY REPORTS] Report published and emailed for "${project.projectName}"`);
+    } catch (error) {
+      // One failing project (AI quota, SMTP, ...) must not stop the others.
+      console.error(`[WEEKLY REPORTS] Failed for "${project.projectName}":`, error.message || error);
     }
   }
-}, { scheduled: false });
+};
+
+const emailCron = {
+  start: () =>
+    cron.schedule('0 9 * * 1', () => {
+      runWeeklyReports().catch((err) => console.error('[WEEKLY REPORTS] Run failed:', err));
+    }),
+  runNow: runWeeklyReports,
+};
 
 module.exports = emailCron;

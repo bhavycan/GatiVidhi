@@ -8,5 +8,9 @@ const arDesignSchema = new Schema({
   createdAt: { type: Date, default: Date.now }
 });
 
+
+// Indexes for the queries the app runs most (lookups by project / client).
+arDesignSchema.index({ projectId: 1, createdAt: -1 });
+
 const arDesignModel = mongoose.model('ardesign', arDesignSchema);
 module.exports = { arDesignModel };

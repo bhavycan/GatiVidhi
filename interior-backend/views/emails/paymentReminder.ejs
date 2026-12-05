@@ -1,0 +1,11 @@
+<%- ui.heading('Payment reminder') %>
+<p style="margin:0 0 14px;">Hi <%= user.name %>,</p>
+<p style="margin:0 0 14px;">This is a friendly reminder that an installment for your project <strong><%= user.projectName %></strong> is due.</p>
+<%- ui.amount('₹' + user.amount) %>
+<%- ui.details([
+  ['Project', user.projectName],
+  ['Due date', user.dueDate],
+  ...(user.notes ? [['Notes', user.notes]] : []),
+]) %>
+<%- ui.button('View payment schedule', brand.appLink('/user/payments')) %>
+<p style="margin:0; color:#6b5f7a; font-size:14px;">Already paid? Thank you — please ignore this reminder; our records will be updated shortly.</p>

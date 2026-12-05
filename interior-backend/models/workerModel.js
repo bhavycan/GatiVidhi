@@ -41,5 +41,9 @@ const validateWorker = (worker) => {
   return schema.validate(worker);
 };
 
+
+// Indexes for the queries the app runs most (lookups by project / client).
+workerSchema.index({ assignedProjectId: 1 });
+
 const Worker = mongoose.model('worker', workerSchema);
 module.exports = { workerModel: Worker, validateWorker };

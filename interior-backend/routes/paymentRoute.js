@@ -12,10 +12,16 @@ const {
   addSpendingController,
   getSpendingsController,
   deleteSpendingController,
+  getMyPaymentPlanController,
 } = require('../controllers/payment.controller');
 const adminAuthentification = require('../middlewares/adminAuthentification');
+const userAuthentification = require('../middlewares/userAuthentification');
 const route = express.Router();
 
+// Client
+route.get('/my', userAuthentification, getMyPaymentPlanController);
+
+// Admin
 route.get('/all', adminAuthentification, getAllPaymentPlansController);
 route.get('/due', adminAuthentification, getDueInstallmentsController);
 route.get('/project/:projectId', adminAuthentification, getPaymentPlanController);
