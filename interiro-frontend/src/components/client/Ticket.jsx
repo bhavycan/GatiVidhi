@@ -4,8 +4,8 @@ import { AnimatePresence, motion } from "motion/react";
 import Butterfly from "../../templates/Butterfly";
 import TicketForm from "../../templates/TicketForm";
 import { usePopcard } from "../../context/PopCardContext";
-import CustomButtom from "../../templates/CustomButtom";
-import TickitInfo from "../../templates/TickitInfo";
+import CustomButton from "../../templates/CustomButton";
+import TicketInfo from "../../templates/TicketInfo";
 import moment from "moment";
 import axios from "axios";
 import { API_BASE } from '../../config.js'
@@ -51,7 +51,7 @@ const Ticket = () => {
             exit={{ opacity: 0, scaleY: 0 }}
             className="w-[80%] h-[15%] rounded-lg to-transparent absolute z-20 top-0 left-0"
           >
-            <CustomButtom message={popcard.message} />
+            <CustomButton message={popcard.message} />
           </motion.div>
         )}
       </AnimatePresence>
@@ -83,10 +83,12 @@ const Ticket = () => {
           </div>
         </header>
 
-        <nav className="w-full h-full z-10 fixed top-[5%] left-[80%]">
+        <nav className="z-10 fixed mt-[10%] right-4 md:top-6 md:right-8">
           <motion.div
             onClick={() => setOpen(!isopen)}
-            className="menuicon w-[12vw] h-[12vw] items-center justify-center flex"
+            role='button'
+            aria-label='Open menu'
+            className="menuicon w-10 h-10 md:w-12 md:h-12 items-center justify-center flex cursor-pointer"
           >
             <i className="ri-menu-fill text-3xl text-white opacity-90"></i>
           </motion.div>
@@ -145,7 +147,7 @@ const Ticket = () => {
             <h2 className="w-full flex items-center justify-end text-lg font-bold">Tickets</h2>
           </div>
 
-          <div className="tickit-cards w-full mt-[5%]">
+          <div className="ticket-cards w-full mt-[5%]">
             {tickets.length === 0 && (
               <div className="px-4 py-3 rounded-lg bg-gradient-to-br from-[#F7D6F3] to-transparent">
                 <p className="text-sm font-semibold opacity-70">No tickets submitted yet.</p>
@@ -186,7 +188,7 @@ const Ticket = () => {
             ))}
 
             {openTicketDetail && (
-              <TickitInfo
+              <TicketInfo
                 setTicketDetail={setTicketDetail}
                 openTicketDetail={openTicketDetail}
                 ticketData={ticketData}

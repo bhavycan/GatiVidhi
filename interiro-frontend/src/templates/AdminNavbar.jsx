@@ -19,6 +19,8 @@ const AdminNavbar = ({ value }) => {
     { label: "Updates",  icon: "ri-refresh-line",         path: "/admin/updates" },
     { label: "Task",     icon: "ri-task-line",            path: "/admin/task" },
     { label: "Chat",     icon: "ri-chat-3-line",          path: "/admin/chat" },
+    { label: "Tickets",  icon: "ri-ticket-2-line",        path: "/admin/tickets" },
+    { label: "Reports",  icon: "ri-file-chart-line",      path: "/admin/report" },
     { label: "Client",   icon: "ri-user-add-line",        path: "/admin/client" },
     { label: "Project",  icon: "ri-folder-add-line",      path: "/admin/project" },
     { label: "Notes",    icon: "ri-sticky-note-line",     path: "/admin/notes" },
@@ -39,7 +41,7 @@ const AdminNavbar = ({ value }) => {
   const handleLogout = async () => {
     try {
       await axios.post(`${API_BASE}/admin/logout`, {}, { withCredentials: true });
-    } catch (_) {
+    } catch {
       // proceed regardless
     }
     setOpen(false);
@@ -79,12 +81,12 @@ const AdminNavbar = ({ value }) => {
       <motion.div className="admin-menu w-[75%] sm:w-[55%] md:w-[35%] lg:w-[25%] h-full relative flex flex-col bg-gradient-to-br from-[#F7D6F3] to-transparent bg-black/30 ml-auto overflow-y-auto">
         <div className="menu-title w-full text-4xl font-semibold text-white pb-2 border-b-2 px-3 pt-4 shrink-0">
           <h1>Admin</h1>
-          <h1 className="bg-white/50 w-fit text-black">Panel!</h1>
+          <h1 className="bg-white/50 w-fit text-black px-1">Panel</h1>
         </div>
 
         {/* Main nav */}
         <div className="part-1 w-full mt-[10%] pb-[10%] border-b-2 border-white px-3">
-          <h2 className="w-full font-semibold opacity-80 text-xl">Projects:</h2>
+          <h2 className="w-full font-semibold opacity-80 text-xl">Overview</h2>
           <div className="tags w-full flex flex-col items-center justify-center mt-[2%]">
             {menuItems.map((item, index) => (
               <div
@@ -102,7 +104,7 @@ const AdminNavbar = ({ value }) => {
 
         {/* Action nav */}
         <div className="part-2 w-full mt-[5%] pb-[10%] border-b-2 border-white px-3">
-          <h2 className="w-full font-semibold opacity-80 text-xl">Actions:</h2>
+          <h2 className="w-full font-semibold opacity-80 text-xl">Manage</h2>
           <div className="tags w-full flex flex-col items-center justify-center mt-[2%]">
             {actionItems.map((item, index) => (
               <div
@@ -130,7 +132,7 @@ const AdminNavbar = ({ value }) => {
             className="w-full px-[5%] py-[4%] bg-white/50 mt-[5%] rounded-lg cursor-pointer hover:bg-white/70 transition-colors flex items-center gap-3"
           >
             <i className="ri-logout-box-r-line text-lg text-[#883bbc]"></i>
-            <h1 className="text-base font-bold">LogOut</h1>
+            <h1 className="text-base font-bold">Log out</h1>
           </div>
         </div>
       </motion.div>

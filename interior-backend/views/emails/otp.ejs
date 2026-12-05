@@ -1,0 +1,7 @@
+<% const isReset = user.purpose === 'reset' %>
+<%- ui.heading(isReset ? 'Reset your password' : 'Confirm your password change') %>
+<p style="margin:0 0 14px;">Hi <%= user.name %>,</p>
+<p style="margin:0 0 14px;">Use this one-time code to <%= isReset ? 'reset the password of' : 'change the password of' %> your <%= brand.appName %> account:</p>
+<%- ui.code(user.otp) %>
+<%- ui.note('The code expires in 10 minutes. Never share it — our team will never ask you for it.') %>
+<p style="margin:0; color:#6b5f7a; font-size:14px;">Didn't request this? You can safely ignore this email; your password stays the same.</p>

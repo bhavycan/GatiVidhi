@@ -1,0 +1,89 @@
+// Shared JWT-cookie helpers for the three roles (client "user", admin, worker).
+// Used by the HTTP auth middlewares, the login/logout controllers and the
+// Socket.IO handshake so every entry point authenticates the same way.
+const jwt = require('jsonwebtoken');
+const { blacklistModel } = require('../models/blacklisttoken');
+
+const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+
+const ROLES = {
+  user: { cookie: 'token', secretEnv: 'USER_JWT_SECRET' },
+  admin: { cookie: 'admintoken', secretEnv: 'ADMIN_JWT_SECRET' },
+  worker: { cookie: 'workertoken', secretEnv: 'WORKER_JWT_SECRET' },
+};
+
+// Cross-site cookies: the API and the web/Capacitor app live on different origins.
+const COOKIE_OPTIONS = { httpOnly: true, secure: true, sameSite: 'none' };
+
+class AuthError extends Error {}
+
+const roleConfig = (role) => {
+  const config = ROLES[role];
+  if (!config) throw new Error(`Unknown role: ${role}`);
+  return config;
+};
+
+const signToken = (role, payload) =>
+  jwt.sign(payload, process.env[roleConfig(role).secretEnv], { expiresIn: '24h' });
+
+const setAuthCookie = (res, role, token) =>
+  res.cookie(roleConfig(role).cookie, token, { ...COOKIE_OPTIONS, maxAge: ONE_DAY_MS });
+
+const clearAuthCookie = (res, role) =>
+  res.cookie(roleConfig(role).cookie, '', { ...COOKIE_OPTIONS, maxAge: 0 });
+
+// Returns the decoded payload or throws AuthError with a user-facing message.
+const verifyRoleToken = async (role, token) => {
+  if (!token) throw new AuthError(role === 'user' ? 'You are not logged in' : `You are not logged in as ${role}`);
+
+  const blacklisted = await blacklistModel.exists({ token });
+  if (blacklisted) throw new AuthError('Session has ended. Please log in again.');
+
+  let data;
+  try {
+    data = jwt.verify(token, process.env[roleConfig(role).secretEnv]);
+  } catch {
+    throw new AuthError('Session expired. Please log in again.');
+  }
+
+  if (role === 'admin' && data.email?.toLowerCase() !== process.env.ADMIN_EMAIL?.toLowerCase()) {
+    throw new AuthError('You are not admin');
+  }
+  return data;
+};
+
+// Blacklist a token on logout; ignore duplicates (unique index) so logout is idempotent.
+const revokeToken = async (token) => {
+  if (!token) return;
+  try {
+    await blacklistModel.create({ token });
+  } catch (err) {
+    if (err.code !== 11000) throw err;
+  }
+};
+
+// Minimal cookie-header parser for the Socket.IO handshake (no extra dependency).
+const parseCookieHeader = (header = '') =>
+  header.split(';').reduce((acc, part) => {
+    const idx = part.indexOf('=');
+    if (idx === -1) return acc;
+    const key = part.slice(0, idx).trim();
+    const value = part.slice(idx + 1).trim();
+    try {
+      acc[key] = decodeURIComponent(value);
+    } catch {
+      acc[key] = value;
+    }
+    return acc;
+  }, {});
+
+module.exports = {
+  ROLES,
+  AuthError,
+  signToken,
+  setAuthCookie,
+  clearAuthCookie,
+  verifyRoleToken,
+  revokeToken,
+  parseCookieHeader,
+};

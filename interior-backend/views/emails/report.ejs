@@ -1,0 +1,8 @@
+<%- ui.heading('Your weekly report is ready') %>
+<p style="margin:0 0 14px;">Hi <%= user.name %>,</p>
+<p style="margin:0 0 14px;">Here is this week's summary for <strong><%= user.projectName %></strong> (<%= user.date %>).</p>
+<% if (user.excerpt) { %>
+  <%- ui.quote(user.excerpt) %>
+<% } %>
+<%- ui.button('Read the full report', brand.appLink('/user/report')) %>
+<p style="margin:0; color:#6b5f7a; font-size:14px;">You can also download it as a PDF from the Reports section of the app.</p>

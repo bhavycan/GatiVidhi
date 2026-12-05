@@ -1,0 +1,13 @@
+<%- ui.heading('Welcome aboard!') %>
+<p style="margin:0 0 14px;">Hi <%= user.name %>,</p>
+<p style="margin:0 0 14px;">Thank you for choosing <strong><%= brand.companyName %></strong>. Your project <strong><%= user.projectName %></strong> is set up and our team is ready to begin.</p>
+<p style="margin:0 0 8px;">Here is what you can expect in the <%= brand.appName %> app:</p>
+<%- ui.list([
+  'Daily progress updates with photos and videos from site',
+  'A weekly report every Monday summarising the work done',
+  'Design approvals you can accept or discuss with one tap',
+  'Your payment schedule, project timeline and 3D designs',
+  'Direct chat with our team whenever you have a question',
+]) %>
+<%- ui.button('Open my project', brand.appLink('/user/profile')) %>
+<p style="margin:0; color:#6b5f7a; font-size:14px;">Your login details were sent in a separate email.</p>

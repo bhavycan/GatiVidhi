@@ -8,5 +8,9 @@ const chatMessageSchema = new Schema({
   text:      { type: String, required: true },
 }, { timestamps: true });
 
+
+// Indexes for the queries the app runs most (lookups by project / client).
+chatMessageSchema.index({ clientId: 1, createdAt: 1 });
+
 const chatMessageModel = mongoose.model('chatmessage', chatMessageSchema);
 module.exports = { chatMessageModel };

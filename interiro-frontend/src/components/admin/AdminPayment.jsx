@@ -5,6 +5,7 @@ import axios from 'axios'
 import Butterfly from '../../templates/Butterfly'
 import AdminNavbar from '../../templates/AdminNavbar'
 import { API_BASE } from '../../config.js'
+import { errorMessage } from '../../lib/http.js'
 
 // ── Toast (same pattern as AdminUpdate) ────────────────────────────────────
 import { createPortal } from 'react-dom'
@@ -182,8 +183,9 @@ const AdminPayment = () => {
     try {
       const { data } = await axios.get(`${API_BASE}/payment/due`, { withCredentials: true })
       setDueInstallments(data.due || [])
-    } catch (_) {}
-    finally { setDueLoading(false) }
+    } catch {
+      setDueInstallments([])
+    } finally { setDueLoading(false) }
   }
 
   // fetch plan when project changes
@@ -243,7 +245,7 @@ const AdminPayment = () => {
       showToast('Installment updated')
       loadDueInstallments()
     } catch (err) {
-      showToast('Failed to save')
+      showToast(errorMessage(err, 'Failed to save'))
     } finally {
       setEditSaving(false)
     }
@@ -308,7 +310,7 @@ const AdminPayment = () => {
       showToast('Marked as paid')
       loadDueInstallments()
     } catch (err) {
-      showToast('Failed to update')
+      showToast(errorMessage(err, 'Failed to update'))
     }
   }
 
@@ -319,7 +321,7 @@ const AdminPayment = () => {
       setExistingPlan(null)
       showToast('Payment plan deleted')
     } catch (err) {
-      showToast('Failed to delete')
+      showToast(errorMessage(err, 'Failed to delete'))
     }
   }
 
@@ -364,6 +366,8 @@ const AdminPayment = () => {
       <nav className='z-10 fixed mt-[10%] right-4 md:top-6 md:right-8'>
         <motion.div
           onClick={() => setOpen(!isopen)}
+          role='button'
+          aria-label='Open menu'
           className='admin-menuicon w-10 h-10 md:w-12 md:h-12 items-center justify-center flex cursor-pointer'
         >
           <i className='ri-menu-fill text-3xl text-white opacity-90'></i>

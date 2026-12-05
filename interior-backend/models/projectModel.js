@@ -12,7 +12,7 @@ const projectSchema = new Schema({
     paymentRecords :{type : [mongoose.Schema.Types.ObjectId], ref: 'payments'},
     updates : {type: [mongoose.Schema.Types.ObjectId], ref: 'dailyupdate' },
   notifications: [{
-    type: { type: String, enum: ['update', 'task', 'ticket', 'report', 'approval'] },
+    type: { type: String, enum: ['update', 'task', 'ticket', 'report', 'approval', 'payment'] },
     message: { type: String },
     createdAt: { type: Date, default: Date.now },
     read: { type: Boolean, default: false }
@@ -57,6 +57,11 @@ const validateProject = (project)=>{
 
 return validateProjectSchema.validate(project)
 }
+
+
+// Indexes for the queries the app runs most (lookups by project / client).
+projectSchema.index({ clientId: 1 });
+projectSchema.index({ status: 1 });
 
 const project = mongoose.model('project', projectSchema);
 module.exports = {projectModel : project, validateProject}

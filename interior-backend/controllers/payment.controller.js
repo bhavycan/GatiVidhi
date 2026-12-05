@@ -3,7 +3,40 @@ const { spendingModel } = require('../models/spendingModel');
 const { projectModel } = require('../models/projectModel');
 const { userModel } = require('../models/userModel');
 const sendEmail = require('../utils/emailNotification');
-const path = require('path');
+const brand = require('../config/brand');
+
+const formatINR = (amount) => `₹${Number(amount || 0).toLocaleString('en-IN')}`;
+
+const notifyClient = (projectId, message) =>
+  projectModel.updateOne({ _id: projectId }, { $push: { notifications: { type: 'payment', message } } });
+
+// GET /payment/my — client: the payment schedule of their own project
+module.exports.getMyPaymentPlanController = async (req, res) => {
+  try {
+    const user = await userModel.findOne({ email: req.user.email }).select('_id').lean();
+    const project = user ? await projectModel.findOne({ clientId: user._id }).select('_id projectName').lean() : null;
+    if (!project) return res.status(200).json({ plan: null, projectName: null });
+
+    const plan = await paymentModel.findOne({ projectId: project._id }).lean();
+    if (!plan) return res.status(200).json({ plan: null, projectName: project.projectName });
+
+    const installments = [...plan.installments].sort((a, b) => new Date(a.dueDate) - new Date(b.dueDate));
+    const paid = installments.filter((i) => i.status === 'paid').reduce((sum, i) => sum + i.amount, 0);
+    res.status(200).json({
+      projectName: project.projectName,
+      plan: {
+        totalAmount: plan.totalAmount,
+        paidAmount: paid,
+        balance: Math.max(plan.totalAmount - paid, 0),
+        // Internal reminder bookkeeping is not shown to clients.
+        installments: installments.map(({ lastReminderAt: _r, ...rest }) => rest),
+      },
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).send('Something went wrong');
+  }
+};
 
 module.exports.createPaymentPlanController = async (req, res) => {
   const { projectId, totalAmount, installments } = req.body;
@@ -19,6 +52,7 @@ module.exports.createPaymentPlanController = async (req, res) => {
     if (existing) return res.status(400).send('Payment plan already exists for this project');
 
     const plan = await paymentModel.create({ projectId, totalAmount, installments });
+    await notifyClient(projectId, `Your payment schedule (${formatINR(totalAmount)} in ${installments.length} installment${installments.length === 1 ? '' : 's'}) is now available`);
     const populated = await plan.populate('projectId', 'projectName');
     res.status(201).json({ plan: populated });
   } catch (err) {
@@ -60,9 +94,11 @@ module.exports.markInstallmentPaidController = async (req, res) => {
     const installment = plan.installments.id(installmentId);
     if (!installment) return res.status(404).send('Installment not found');
 
+    const wasPaid = installment.status === 'paid';
     installment.status = 'paid';
-    installment.paidAt = new Date();
+    installment.paidAt = installment.paidAt || new Date();
     await plan.save();
+    if (!wasPaid) await notifyClient(plan.projectId, `Payment of ${formatINR(installment.amount)} received — thank you!`);
 
     const populated = await plan.populate('projectId', 'projectName');
     res.status(200).json({ plan: populated });
@@ -184,9 +220,9 @@ module.exports.sendPaymentReminderController = async (req, res) => {
         amount: installment.amount.toLocaleString('en-IN'),
         dueDate: dueDateFormatted,
         notes: installment.notes || '',
-        subject: `Payment Reminder – ₹${installment.amount.toLocaleString('en-IN')} Due – Tanika Associate`,
+        subject: `Payment reminder: ₹${installment.amount.toLocaleString('en-IN')} due ${dueDateFormatted} — ${brand.companyName}`,
       },
-      path.join(__dirname, '../views/paymentReminderEmail.ejs')
+      'paymentReminder'
     );
 
     installment.lastReminderAt = new Date();

@@ -23,5 +23,10 @@ const directMessageSchema = new mongoose.Schema({
   },
 }, { timestamps: true });
 
+
+// Indexes for the queries the app runs most (lookups by project / client).
+directMessageSchema.index({ clientId: 1, createdAt: 1 });
+directMessageSchema.index({ projectId: 1 });
+
 const directMessageModel = mongoose.model('directmessage', directMessageSchema);
 module.exports = { directMessageModel };

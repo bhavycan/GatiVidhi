@@ -29,7 +29,9 @@ const WorkerDashboard = () => {
   const handleLogout = async () => {
     try {
       await axios.post(`${API_BASE}/worker/logout`, {}, { withCredentials: true });
-    } catch (_) {}
+    } catch {
+      // log out locally even if the server call fails
+    }
     navigate('/worker/login');
   };
   const parent = useRef(null);
@@ -64,14 +66,18 @@ const WorkerDashboard = () => {
     try {
       const { data } = await axios.get(`${API_BASE}/worker/notifications`, { withCredentials: true });
       setNotifications((data?.notifications || []).filter(n => !n.read));
-    } catch (_) {}
+    } catch {
+      setNotifications([]);
+    }
   };
 
   const dismissNotifications = async () => {
     try {
       await axios.post(`${API_BASE}/worker/notifications/read`, {}, { withCredentials: true });
       setNotifications([]);
-    } catch (_) {}
+    } catch {
+      // keep the banner; the worker can dismiss again
+    }
   };
 
   useEffect(() => {

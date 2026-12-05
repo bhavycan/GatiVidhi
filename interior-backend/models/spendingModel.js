@@ -8,5 +8,9 @@ const spendingSchema = new mongoose.Schema({
   projectName: { type: String, default: 'General' },
 }, { timestamps: true });
 
+
+// Indexes for the queries the app runs most (lookups by project / client).
+spendingSchema.index({ date: -1 });
+
 const spendingModel = mongoose.model('spending', spendingSchema);
 module.exports = { spendingModel };

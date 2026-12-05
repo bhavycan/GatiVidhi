@@ -313,10 +313,12 @@ const ClientApproval = () => {
     <div className='w-screen h-screen relative overflow-hidden'>
 
       {/* Nav */}
-      <nav className='w-full h-full z-10 fixed top-[5%] left-[80%]'>
+      <nav className='z-10 fixed mt-[10%] right-4 md:top-6 md:right-8'>
         <motion.div
           onClick={() => setOpen(!isopen)}
-          className='menuicon w-[12vw] h-[12vw] items-center justify-center flex'
+          role='button'
+          aria-label='Open menu'
+          className='menuicon w-10 h-10 md:w-12 md:h-12 items-center justify-center flex cursor-pointer'
         >
           <i className='ri-menu-fill text-3xl text-white opacity-90'></i>
         </motion.div>

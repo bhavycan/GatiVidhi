@@ -1,128 +1,154 @@
-const { projectModel } = require("../models/projectModel");
-const { userModel } = require("../models/userModel");
-const { chatMessageModel } = require("../models/chatMessageModel");
-const { directMessageModel } = require("../models/directMessageModel");
-const { generateReply } = require("./gemini");
+// Socket.IO wiring.
+//
+// Every connection is authenticated from the same JWT cookies the REST API uses
+// (clients must connect with `withCredentials: true`). The browser only says which
+// role it wants via `auth.role`; the server proves it from that role's cookie and
+// derives the identity itself — nothing the client sends is trusted for identity.
+//
+//   default namespace  → AI chatbot for a logged-in client ("question" → "answer")
+//   /dm namespace      → direct client ⇄ admin messaging
+//       dm:message  → full message, sent to room:<clientId> (the client + admins viewing that chat)
+//       dm:notify   → lightweight summary, sent to admin-broadcast (conversation list / unread badge)
+const mongoose = require('mongoose');
+const { projectModel } = require('../models/projectModel');
+const { userModel } = require('../models/userModel');
+const { chatMessageModel } = require('../models/chatMessageModel');
+const { directMessageModel } = require('../models/directMessageModel');
+const { generateReply } = require('./gemini');
+const { ROLES, AuthError, verifyRoleToken, parseCookieHeader } = require('../utils/authTokens');
+
+const MAX_TEXT_LENGTH = 4000;
+const MAX_IMAGES = 5;
+const MAX_AI_HISTORY = 6;
+
+// Socket.IO middleware factory: authenticate as `pickRole(socket)` from cookies.
+const authenticate = (pickRole) => async (socket, next) => {
+  const role = pickRole(socket);
+  try {
+    const cookies = parseCookieHeader(socket.handshake.headers.cookie);
+    const payload = await verifyRoleToken(role, cookies[ROLES[role].cookie]);
+    socket.data.role = role;
+    socket.data.email = payload.email;
+
+    if (role === 'user') {
+      const user = await userModel.findOne({ email: payload.email }).select('_id name').lean();
+      if (!user) throw new AuthError('User not found');
+      socket.data.clientId = String(user._id);
+    }
+    next();
+  } catch (error) {
+    next(new Error(error instanceof AuthError ? error.message : 'Authentication failed'));
+  }
+};
 
 const connectSocket = (io) => {
-  // ── AI Chatbot (existing) ──────────────────────────────────────────────────
-  io.on("connection", async (socket) => {
+  // ── AI chatbot (clients only) ─────────────────────────────────────────────
+  io.use(authenticate(() => 'user'));
+
+  io.on('connection', (socket) => {
+    const clientId = socket.data.clientId;
     let chatHistory = [];
-    try {
-      const id = socket.handshake.auth.clientId;
-      console.log("Socket connected:", id);
 
-      const project = await projectModel.findOne({ clientId: id }).populate("updates");
-      if (!project) {
-        socket.emit("answer", { reply: "Invalid Client ID. Access denied." });
-        return socket.disconnect();
-      }
+    // Load the project context in the background, but attach the 'question' listener
+    // immediately — otherwise a question sent right after connecting is lost.
+    const context = (async () => {
+      const project = await projectModel.findOne({ clientId }).populate('updates').lean();
+      if (!project) return null;
+      const user = await userModel.findById(clientId).select('-password').lean();
+      return { project, userDetails: { projectDetails: project, userInfo: user } };
+    })();
 
-      const user = await userModel.findById(id).select("-password");
-      if (!user) {
-        socket.emit("answer", { reply: "Invalid User ID. Access denied." });
-        return socket.disconnect();
-      }
-
-      const userDetails = { projectDetails: project, userInfo: user };
-
-      socket.on("question", async (message) => {
-        try {
-          const reply = await generateReply(userDetails, message, chatHistory);
-
-          chatHistory.push({ role: "user", parts: [{ text: message }] });
-          chatHistory.push({ role: "model", parts: [{ text: reply }] });
-          if (chatHistory.length > 6) chatHistory = chatHistory.slice(chatHistory.length - 6);
-
-          await chatMessageModel.create([
-            { projectId: project._id, clientId: id, role: "user",  text: message },
-            { projectId: project._id, clientId: id, role: "model", text: reply   },
-          ]);
-
-          socket.emit("answer", { reply });
-        } catch (error) {
-          console.error("Error generating reply:", error);
-          socket.emit("answer", { reply: "Sorry, an error occurred while processing your question." });
-        }
+    context
+      .then((ctx) => {
+        if (ctx) return;
+        socket.emit('answer', { reply: 'No project is linked to your account yet. Our team will set it up shortly.' });
+        socket.disconnect();
+      })
+      .catch((error) => {
+        console.error('[AI CHAT] Connection error:', error);
+        socket.emit('answer', { reply: 'Internal server error.' });
+        socket.disconnect();
       });
-    } catch (error) {
-      console.error("Socket connection error:", error);
-      socket.emit("answer", { reply: "Internal server error." });
-      socket.disconnect();
-    }
+
+    socket.on('question', async (message) => {
+      if (typeof message !== 'string' || !message.trim()) return;
+      const question = message.trim().slice(0, MAX_TEXT_LENGTH);
+      try {
+        const ctx = await context;
+        if (!ctx) return;
+        const reply = await generateReply(ctx.userDetails, question, chatHistory);
+
+        chatHistory.push({ role: 'user', parts: [{ text: question }] });
+        chatHistory.push({ role: 'model', parts: [{ text: reply }] });
+        if (chatHistory.length > MAX_AI_HISTORY) chatHistory = chatHistory.slice(-MAX_AI_HISTORY);
+
+        await chatMessageModel.create([
+          { projectId: ctx.project._id, clientId, role: 'user', text: question },
+          { projectId: ctx.project._id, clientId, role: 'model', text: reply },
+        ]);
+
+        socket.emit('answer', { reply });
+      } catch (error) {
+        console.error('[AI CHAT] Error generating reply:', error);
+        socket.emit('answer', { reply: 'Sorry, an error occurred while processing your question.' });
+      }
+    });
   });
 
-  // ── Direct Client-Admin Messaging (/dm namespace) ─────────────────────────
-  //
-  // Two events are used to avoid duplicates:
-  //   dm:message  → emitted to the specific client room only (for the open chat view)
-  //   dm:notify   → emitted to admin-broadcast only (for conversations list refresh)
-  //
-  // Admin joins admin-broadcast on connect, and room:${clientId} on demand.
-  // This way a message never arrives twice to the same admin socket.
+  // ── Direct client ⇄ admin messaging ───────────────────────────────────────
+  const dm = io.of('/dm');
+  dm.use(authenticate((socket) => (socket.handshake.auth?.role === 'admin' ? 'admin' : 'user')));
 
-  const dm = io.of("/dm");
+  dm.on('connection', (socket) => {
+    const { role, clientId } = socket.data;
+    const senderRole = role === 'admin' ? 'admin' : 'client';
 
-  dm.on("connection", (socket) => {
-    const { clientId, role } = socket.handshake.auth;
+    if (role === 'user') socket.join(`room:${clientId}`);
+    if (role === 'admin') socket.join('admin-broadcast');
 
-    if (role === "client" && clientId) {
-      socket.join(`room:${clientId}`);
-    }
-
-    if (role === "admin") {
-      // Admins always listen on broadcast for conversations-list updates
-      socket.join("admin-broadcast");
-    }
-
-    // Admin calls this when opening a specific conversation
-    socket.on("dm:join", (targetClientId) => {
+    // Only admins may open (join) another client's conversation.
+    socket.on('dm:join', (targetClientId) => {
+      if (role !== 'admin' || !mongoose.isValidObjectId(targetClientId)) return;
       socket.join(`room:${targetClientId}`);
     });
 
-    socket.on("dm:send", async ({ targetClientId, text, updateRef, approvalRef, ticketRef, images }) => {
-      const hasText = text && text.trim();
-      const hasImages = Array.isArray(images) && images.length > 0;
-      if (!hasText && !hasImages) return;
+    socket.on('dm:send', async ({ targetClientId, text, updateRef, approvalRef, ticketRef, images } = {}) => {
+      const cleanText = typeof text === 'string' ? text.trim().slice(0, MAX_TEXT_LENGTH) : '';
+      const cleanImages = Array.isArray(images)
+        ? images.filter((url) => typeof url === 'string' && /^https:\/\//.test(url)).slice(0, MAX_IMAGES)
+        : [];
+      if (!cleanText && cleanImages.length === 0) return;
+
+      const cid = role === 'admin' ? targetClientId : clientId;
+      if (!mongoose.isValidObjectId(cid)) return socket.emit('dm:error', 'Invalid conversation.');
 
       try {
-        const cid = role === "client" ? clientId : targetClientId;
-        if (!cid) return;
+        const project = await projectModel.findOne({ clientId: cid }).select('_id projectName').lean();
+        if (!project) return socket.emit('dm:error', 'No project found. Message not saved.');
 
-        const project = await projectModel.findOne({ clientId: cid });
-        if (!project) {
-          console.error(`[DM] No project found for clientId: ${cid}`);
-          socket.emit("dm:error", "No project found. Message not saved.");
-          return;
-        }
-
-        const msgData = {
-          clientId: cid,
-          projectId: project._id,
-          senderRole: role,
-          text: hasText ? text.trim() : '',
-        };
-
-        if (hasImages) msgData.images = images;
-        if (updateRef && updateRef.updateId) msgData.updateRef = updateRef;
-        if (approvalRef && approvalRef.approvalId) msgData.approvalRef = approvalRef;
-        if (ticketRef && ticketRef.ticketId) msgData.ticketRef = ticketRef;
+        const msgData = { clientId: cid, projectId: project._id, senderRole, text: cleanText };
+        if (cleanImages.length) msgData.images = cleanImages;
+        if (updateRef?.updateId) msgData.updateRef = updateRef;
+        if (approvalRef?.approvalId) msgData.approvalRef = approvalRef;
+        if (ticketRef?.ticketId) msgData.ticketRef = ticketRef;
 
         const msg = await directMessageModel.create(msgData);
+        dm.to(`room:${cid}`).emit('dm:message', msg);
 
-        // Send full message to the specific room (client + admin viewing this chat)
-        dm.to(`room:${cid}`).emit("dm:message", msg);
-
-        // Notify all admins on the broadcast channel (conversations list update only)
-        dm.to("admin-broadcast").emit("dm:notify", {
+        const client = await userModel.findById(cid).select('name email').lean();
+        dm.to('admin-broadcast').emit('dm:notify', {
           clientId: msg.clientId,
-          lastText: msg.text,
+          clientName: client?.name || 'Client',
+          clientEmail: client?.email || '',
+          projectId: project._id,
+          projectName: project.projectName,
+          lastText: msg.text || (cleanImages.length ? '📷 Photo' : ''),
           lastRole: msg.senderRole,
           lastAt: msg.createdAt,
         });
       } catch (err) {
-        console.error("[DM ERROR]", err);
-        socket.emit("dm:error", "Failed to send message.");
+        console.error('[DM ERROR]', err);
+        socket.emit('dm:error', 'Failed to send message.');
       }
     });
   });

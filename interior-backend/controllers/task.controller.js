@@ -1,5 +1,6 @@
 const { taskListModel } = require('../models/taskListModel');
 const { projectModel } = require('../models/projectModel');
+const { userModel } = require('../models/userModel');
 
 const VALID_STATUSES = ['not started', 'ongoing', 'completed'];
 
@@ -23,6 +24,27 @@ module.exports.taskGetController = async (req, res) => {
 
   try {
     const taskList = await taskListModel.findOne({ projectId }).lean();
+    if (!taskList) return res.status(404).json({ message: 'TaskList not found' });
+    res.status(200).json(taskList);
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: 'Something went wrong' });
+  }
+};
+
+
+// Client view: the task list of the logged-in client's own project only.
+module.exports.taskGetForClientController = async (req, res) => {
+  try {
+    const user = await userModel.findOne({ email: req.user.email }).select('_id').lean();
+    if (!user) return res.status(404).json({ message: 'User not found' });
+    const project = await projectModel.findOne({ clientId: user._id }).select('_id').lean();
+    if (!project) return res.status(404).json({ message: 'No project found' });
+    if (req.params.projectId && req.params.projectId !== String(project._id)) {
+      return res.status(403).json({ message: 'Not your project' });
+    }
+
+    const taskList = await taskListModel.findOne({ projectId: project._id }).lean();
     if (!taskList) return res.status(404).json({ message: 'TaskList not found' });
     res.status(200).json(taskList);
   } catch (error) {
@@ -68,31 +90,41 @@ module.exports.taskUpdateController = async (req, res) => {
   try {
     let taskList = await taskListModel.findOne({ projectId });
 
-    const mappedTasks = tasks.map(t => ({
-      name: t.name,
-      status: t.status || 'not started',
-      date: (t.status === 'ongoing' || t.status === 'completed')
-        ? (t.date ? new Date(t.date) : new Date())
-        : null,
-    }));
+    // `date` marks when a task was started/completed. Keep it when the status is
+    // unchanged so re-saving the list does not reset every date to "now".
+    const previous = new Map((taskList?.tasks || []).map(t => [t.name, t]));
+    const now = new Date();
+
+    const mappedTasks = tasks.map(t => {
+      const status = t.status || 'not started';
+      const before = previous.get(t.name);
+      let date = null;
+      if (status !== 'not started') {
+        date = before && before.status === status && before.date ? before.date : (t.date ? new Date(t.date) : now);
+      }
+      return { name: t.name, status, date };
+    });
 
     if (!taskList) {
-      taskList = await taskListModel.create({ projectId, tasks: mappedTasks, lastUpdated: new Date() });
+      taskList = await taskListModel.create({ projectId, tasks: mappedTasks, lastUpdated: now });
     } else {
       taskList.tasks = mappedTasks;
-      taskList.lastUpdated = new Date();
+      taskList.lastUpdated = now;
       await taskList.save();
     }
 
-    const completedNames = mappedTasks.filter(t => t.status === 'completed').map(t => t.name);
-    if (completedNames.length) {
+    // Only tell the client about tasks that became completed in this save.
+    const newlyCompleted = mappedTasks
+      .filter(t => t.status === 'completed' && previous.get(t.name)?.status !== 'completed')
+      .map(t => t.name);
+    if (newlyCompleted.length) {
       await projectModel.updateOne(
         { _id: projectId },
         {
           $push: {
             notifications: {
               type: 'task',
-              message: `Task(s) marked as completed: ${completedNames.join(', ')}`,
+              message: `Task(s) marked as completed: ${newlyCompleted.join(', ')}`,
             },
           },
         }
@@ -115,7 +147,7 @@ module.exports.taskStaleController = async (req, res) => {
       .populate('projectId', 'projectName')
       .lean();
 
-    const result = staleLists.map(t => ({
+    const result = staleLists.filter(t => t.projectId).map(t => ({
       projectId: t.projectId._id,
       projectName: t.projectId.projectName,
       lastUpdated: t.lastUpdated,

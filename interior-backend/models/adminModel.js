@@ -7,10 +7,8 @@ const adminSchema = new Schema({
     type: String,
     required: true,
     unique: true,
-    match: [
-      /^\w+([.-]?\w+)*@\w+([.-]?\w+)*(\.\w{2,3})+$/,
-      "Please fill a valid email address",
-    ],
+    // Any address with a dot in the domain: allows "+" tags and long endings (.design, .studio)
+    match: [/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/, "Please enter a valid email address"],
     lowercase: true,
   },
   password : {

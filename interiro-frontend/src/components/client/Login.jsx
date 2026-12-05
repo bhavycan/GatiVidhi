@@ -1,36 +1,40 @@
 import { useState } from 'react'
-import CustomButtom from '../../templates/CustomButtom'
-import { useNavigate } from 'react-router-dom';
-import axios from 'axios';
+import CustomButton from '../../templates/CustomButton'
+import { useNavigate } from 'react-router-dom'
+import axios from 'axios'
 import { AnimatePresence } from 'motion/react'
 import ForgotPassword from '../../templates/ForgotPassword'
 import { API_BASE } from '../../config.js'
+import { errorMessage } from '../../lib/http.js'
+import { BRAND, copyright, splitTwoTone } from '../../brand.js'
 
 const Login = () => {
+  const [email, setEmail] = useState("")
+  const [password, setPassword] = useState("")
+  const [error, setError] = useState("")
+  const [showPassword, setShowPassword] = useState(false)
+  const [showForgot, setShowForgot] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const navigate = useNavigate()
 
-        const [email,setEmail] = useState("");
-        const [password,setPassword] = useState("");
-        const [error,setError] = useState("")
-        const [showPassword, setShowPassword] = useState(false)
-        const [showForgot, setShowForgot] = useState(false)
-        const navigate = useNavigate();
-
-        const handleSubmit = async(e)=>{
-            e.preventDefault();
-            setError("");
-                 try {
+  const handleSubmit = async (e) => {
+    e.preventDefault()
+    if (loading) return
+    setError("")
+    setLoading(true)
+    try {
       await axios.post(
         `${API_BASE}/user/login`,
-        { email, password },
+        { email: email.trim(), password },
         { withCredentials: true }
-      );
-
-      navigate("/user/profile");
+      )
+      navigate("/user/profile")
     } catch (err) {
-      setError(err.response?.data || "Something went wrong");
+      setError(errorMessage(err, 'Something went wrong'))
+    } finally {
+      setLoading(false)
     }
-  };
-
+  }
 
   return (
     <div className='login w-full min-h-screen relative overflow-hidden'>
@@ -58,17 +62,17 @@ const Login = () => {
         <div className='w-full md:w-1/2 px-[8%] py-[6%] flex flex-col justify-between'>
           <header>
             <div className="title w-full text-5xl md:text-6xl font-semibold tracking-tight mt-[6%] md:mt-[20%] flex">
-              <h1>Gati</h1>
-              <h1 className='text-white'>Vidhi</h1>
+              <h1>{splitTwoTone(BRAND.appName)[0]}</h1>
+              <h1 className='text-white'>{splitTwoTone(BRAND.appName)[1]}</h1>
             </div>
             <div className="subtitle w-[75%] text-white font-bold text-md opacity-70 leading-5 pl-[2%] mt-2">
-              <h4>Your Ai Powered Work Progress Tracker</h4>
+              <h4>{BRAND.tagline}</h4>
             </div>
           </header>
 
           {/* Profile image — desktop only */}
           <figure className='hidden md:block w-56 h-72 lg:w-64 lg:h-80 mx-auto overflow-hidden shadow-2xl shadow-[#883bbc] rounded-t-full border-2 border-[#883bbc] px-1 py-1 mt-10'>
-            <img className='w-full h-full object-cover' src="https://plus.unsplash.com/premium_photo-1691030254390-aa56b22e6a45?w=600&auto=format&fit=crop&q=60&ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxzZWFyY2h8MTN8fGluZGlhbiUyMGd1eXxlbnwwfHwwfHx8MA%3D%3D" alt="" />
+            <img className='w-full h-full object-contain p-5 bg-gradient-to-b from-[#F7D6F3] to-white' src='/images/app-icon.png' alt={BRAND.appName} />
           </figure>
 
           <article className='hidden md:flex w-full mt-6 flex-col items-start font-semibold opacity-80'>
@@ -76,7 +80,7 @@ const Login = () => {
               <i className='ri-arrow-left-line text-xl'></i>
               <span>Back to Home</span>
             </button>
-            <h1 className='text-sm mt-4 opacity-50 text-black'>All right@TanikaAssociate</h1>
+            <p className='text-sm mt-4 opacity-50 text-black'>{copyright}</p>
           </article>
         </div>
 
@@ -85,7 +89,7 @@ const Login = () => {
 
           {/* Profile image — mobile only */}
           <figure className='md:hidden w-36 h-44 overflow-hidden shadow-2xl shadow-[#883bbc] rounded-t-full border-2 border-[#883bbc] px-1 py-1 mb-6'>
-            <img className='w-full h-full object-cover' src="https://plus.unsplash.com/premium_photo-1691030254390-aa56b22e6a45?w=600&auto=format&fit=crop&q=60&ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxzZWFyY2h8MTN8fGluZGlhbiUyMGd1eXxlbnwwfHwwfHx8MA%3D%3D" alt="" />
+            <img className='w-full h-full object-contain p-5 bg-gradient-to-b from-[#F7D6F3] to-white' src='/images/app-icon.png' alt={BRAND.appName} />
           </figure>
 
           <form onSubmit={handleSubmit} className='logininfo w-full max-w-sm md:max-w-md px-[5%] py-[4%] flex flex-col gap-6'>
@@ -125,7 +129,7 @@ const Login = () => {
             </div>
 
             <div className='w-full h-[10vh] -mt-[9%] z-0'>
-              <CustomButtom text='Login' />
+              <CustomButton text={loading ? 'Logging in…' : 'Login'} />
             </div>
 
             <button type='button' onClick={() => setShowForgot(true)}
@@ -142,7 +146,7 @@ const Login = () => {
               <i className='ri-arrow-left-line text-xl'></i>
               <span>Back to Home</span>
             </button>
-            <h1 className='text-sm mt-4 opacity-50 text-black'>All right@TanikaAssociate</h1>
+            <p className='text-sm mt-4 opacity-50 text-black'>{copyright}</p>
           </article>
         </div>
 

@@ -1,54 +1,40 @@
 import { useEffect, useRef, useState } from "react";
-import { io } from "socket.io-client";
 import { AnimatePresence, motion } from "motion/react";
-import axios from "axios";
 import Navbar from "../../templates/Navbar";
 import Butterfly from "../../templates/Butterfly";
-import { API_BASE } from '../../config.js'
+import { createSocket } from "../../lib/socket.js";
+import { BRAND, assistantName, splitTwoTone } from "../../brand.js";
 
 const Chatbot = () => {
   const [messages, setMessages] = useState([
-    { from: "bot", text: "👋 Hi! I'm Tanika's AI Assistant. How can I help you today?" },
+    { from: "bot", text: `👋 Hi! I'm ${assistantName}, ${BRAND.companyName}'s assistant. Ask me anything about your project — progress, tasks, approvals or recent updates.` },
   ]);
   const [input, setInput] = useState("");
   const [isopen, setOpen] = useState(false);
-  const [userId, setUserId] = useState(null);
+  const [connected, setConnected] = useState(false);
   const [typing, setTyping] = useState(false);
   const socketRef = useRef(null);
   const chatRef = useRef(null);
   const parent = useRef(null);
 
-  // Fetch userId from profile
+  // The server identifies the client from the login cookie.
   useEffect(() => {
-    const fetchUser = async () => {
-      try {
-        const { data } = await axios.get(`${API_BASE}/user/profile`, {
-          withCredentials: true,
-        });
-        setUserId(data?.user?._id);
-      } catch (err) {
-        console.error("Failed to fetch user:", err);
-      }
-    };
-    fetchUser();
-  }, []);
-
-  // Connect socket once userId is available
-  useEffect(() => {
-    if (!userId) return;
-
-    const socket = io(`${API_BASE}`, {
-      auth: { clientId: userId },
-    });
+    const socket = createSocket("/", "user");
     socketRef.current = socket;
 
+    socket.on("connect", () => setConnected(true));
+    socket.on("disconnect", () => setConnected(false));
+    socket.on("connect_error", () => {
+      setConnected(false);
+      setTyping(false);
+    });
     socket.on("answer", (data) => {
       setTyping(false);
       setMessages((prev) => [...prev, { from: "bot", text: data.reply }]);
     });
 
     return () => socket.disconnect();
-  }, [userId]);
+  }, []);
 
   // Auto-scroll to bottom on new messages
   useEffect(() => {
@@ -60,7 +46,7 @@ const Chatbot = () => {
   const sendMessage = (e) => {
     e.preventDefault();
     const text = input.trim();
-    if (!text || !socketRef.current) return;
+    if (!text || !socketRef.current || !connected) return;
 
     setMessages((prev) => [...prev, { from: "user", text }]);
     setTyping(true);
@@ -70,11 +56,13 @@ const Chatbot = () => {
 
   // Render bot message: support images & line breaks
   const renderBotText = (text) => {
-    const urlRegex = /(https?:\/\/[^\s,\]\)]+?\.(?:png|jpg|jpeg|gif|webp))/gi;
+    const urlRegex = /(https?:\/\/[^\s,\])]+?\.(?:png|jpg|jpeg|gif|webp))/gi;
+    // Non-global copy for testing parts: a /g regex keeps lastIndex between .test() calls.
+    const isImageUrl = /^https?:\/\/[^\s,\])]+?\.(?:png|jpg|jpeg|gif|webp)$/i;
     const parts = text.split(urlRegex);
 
     return parts.map((part, i) => {
-      if (urlRegex.test(part)) {
+      if (isImageUrl.test(part)) {
         return (
           <img
             key={i}
@@ -99,6 +87,8 @@ const Chatbot = () => {
       <nav className="z-10 fixed mt-[10%] right-4 md:top-6 md:right-8">
         <motion.div
           onClick={() => setOpen(!isopen)}
+          role='button'
+          aria-label='Open menu'
           className="menuicon w-10 h-10 md:w-12 md:h-12 items-center justify-center flex cursor-pointer"
         >
           <i className="ri-menu-fill text-3xl text-white opacity-90"></i>
@@ -135,9 +125,9 @@ const Chatbot = () => {
           {/* Header */}
           <header className="shrink-0 mt-[6%]">
             <div className="text-4xl md:text-5xl font-semibold tracking-tight flex gap-[3%]">
-              <h1>Tanika</h1>
+              <h1>{splitTwoTone(assistantName)[0]}</h1>
               <h1 className="text-white">
-                AI<span className="inline-block text-black">.</span>
+                {splitTwoTone(assistantName)[1]}<span className="inline-block text-black">.</span>
               </h1>
             </div>
             <div className="font-semibold mt-[1%] text-md opacity-70 leading-5 pl-[1%]">
@@ -219,14 +209,14 @@ const Chatbot = () => {
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Ask about your project..."
+              placeholder={connected ? "Ask about your project..." : "Connecting to assistant..."}
               className="flex-1 bg-white/50 backdrop-blur-md border border-white rounded-full px-5 py-3 text-sm font-medium outline-none placeholder:opacity-60 focus:bg-white/70 transition-colors"
               autoComplete="off"
             />
             <motion.button
               type="submit"
               whileTap={{ scale: 0.9 }}
-              disabled={!input.trim() || !socketRef.current}
+              disabled={!input.trim() || !connected}
               className="w-11 h-11 rounded-full bg-[#883bbc] flex items-center justify-center shrink-0 disabled:opacity-40 cursor-pointer"
             >
               <i className="ri-send-plane-fill text-white text-lg"></i>

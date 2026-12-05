@@ -5,7 +5,7 @@ const Joi = require("joi");
 const reportSchema = new Schema({
     projectId : {type: mongoose.Schema.Types.ObjectId, ref : 'project', required : true},
     summary : {type : String, required : true},
-    PublishedDate : {type : Date, default : Date.now()}
+    PublishedDate : {type : Date, default : Date.now}
 })
 
 
@@ -26,6 +26,10 @@ const validateReport = (report) =>{
 
     return reportValidationSchema.validate(report);
 }
+
+
+// Indexes for the queries the app runs most (lookups by project / client).
+reportSchema.index({ projectId: 1, PublishedDate: -1 });
 
 const report = mongoose.model('report',reportSchema);
 module.exports = {reportModel : report, validateReport}

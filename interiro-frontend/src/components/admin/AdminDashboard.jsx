@@ -17,23 +17,28 @@ const AdminDashboard = () => {
 
     const [ongoingCount, setOngoingCount] = useState(null)
     const [completedCount, setCompletedCount] = useState(null)
+    const [onHoldCount, setOnHoldCount] = useState(0)
     const [notifications, setNotifications] = useState([])
     const [notifOpen, setNotifOpen] = useState(false)
     const [stats, setStats] = useState(null)
     const [paymentPlans, setPaymentPlans] = useState([])
+    const [adminName, setAdminName] = useState('')
 
     useEffect(() => {
         const fetchData = async () => {
+            axios.get(`${API_BASE}/admin/profile-info`, { withCredentials: true })
+                .then(({ data }) => setAdminName(data?.admin?.name?.split(' ')[0] || 'Admin'))
+                .catch(() => setAdminName('Admin'))
+
             try {
                 const { data: projectData } = await axios.get(`${API_BASE}/project/all`, { withCredentials: true })
                 const projects = projectData?.projects || []
                 setOngoingCount(projects.filter(p => p.status === 'ongoing').length)
                 setCompletedCount(projects.filter(p => p.status === 'completed').length)
+                setOnHoldCount(projects.filter(p => p.status === 'on-hold').length)
             } catch (error) {
+                // 401 → redirected to /admin/login by the global axios interceptor
                 console.error('Failed to fetch projects', error)
-                if (error.response?.status === 401 || error.response?.status === 400) {
-                    navigate('/admin/login')
-                }
             }
 
             try {
@@ -68,6 +73,8 @@ const AdminDashboard = () => {
         {/* Notification bell */}
         <motion.div
           onClick={() => setNotifOpen(true)}
+          role='button'
+          aria-label='Notifications'
           className="relative w-10 h-10 md:w-12 md:h-12 items-center justify-center flex cursor-pointer">
           <i className="ri-notification-3-line text-3xl text-white opacity-90"></i>
           {notifications.length > 0 && (
@@ -79,6 +86,8 @@ const AdminDashboard = () => {
         {/* Menu */}
         <motion.div
           onClick={() => setOpen(!isopen)}
+          role='button'
+          aria-label='Open menu'
           className="admin-menuicon w-10 h-10 md:w-12 md:h-12 items-center justify-center flex cursor-pointer">
           <i className="ri-menu-fill text-3xl text-white opacity-90"></i>
         </motion.div>
@@ -106,7 +115,7 @@ const AdminDashboard = () => {
           <header>
             <div className="title w-full text-4xl md:text-5xl font-semibold tracking-tight mt-[6%] flex gap-[3%]">
               <h1>Hi</h1>
-              <h1 className='text-white'>Piyush <span className='inline-block text-black'>!</span></h1>
+              <h1 className='text-white'>{adminName || '…'} <span className='inline-block text-black'>!</span></h1>
             </div>
             <div className="subtitle w-full md:w-[65%] font-semibold mt-[1%] text-md opacity-70 leading-5 pl-[1%]">
               <h4>Welcome back to your Dashboard</h4>
@@ -140,6 +149,9 @@ const AdminDashboard = () => {
                   {ongoingCount === null ? <i className="ri-loader-4-line animate-spin text-2xl text-[#883bbc]"></i> : ongoingCount}
                 </h2>
                 <p className='text-sm font-semibold opacity-60'>Ongoing</p>
+                {onHoldCount > 0 && (
+                  <p className='text-[11px] font-bold text-orange-600'>+{onHoldCount} on hold</p>
+                )}
               </div>
 
               {/* Completed card */}

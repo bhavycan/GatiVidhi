@@ -1,14 +1,21 @@
 {
   "name": "interior-backend",
   "version": "1.0.0",
-  "description": "",
+  "description": "GatiVidhi API — Express + MongoDB + Socket.IO backend for the interior design workflow app",
   "license": "ISC",
   "author": "",
   "type": "commonjs",
   "main": "app.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
-    "start": "node app.js"
+    "start": "node app.js",
+    "dev": "nodemon app.js",
+    "check": "node scripts/checkSyntax.js",
+    "test": "npm run check && npm run test:e2e",
+    "test:e2e": "node test/e2e.js",
+    "test:integration": "node test/integration.js"
+  },
+  "engines": {
+    "node": ">=18"
   },
   "dependencies": {
     "@google/genai": "^1.4.0",
@@ -19,8 +26,7 @@
     "dotenv": "^16.5.0",
     "ejs": "^3.1.10",
     "express": "^5.1.0",
-    "express-session": "^1.18.1",
-    "googleapis": "^150.0.1",
+    "express-rate-limit": "^7.5.0",
     "joi": "^17.13.3",
     "jsonwebtoken": "^9.0.2",
     "moment": "^2.30.1",
@@ -28,10 +34,11 @@
     "multer": "^2.0.0",
     "node-cron": "^4.1.0",
     "nodemailer": "^7.0.3",
-    "path": "^0.12.7",
     "socket.io": "^4.8.1"
   },
   "devDependencies": {
-    "nodemon": "^3.1.10"
+    "mongodb-memory-server": "^10.4.3",
+    "nodemon": "^3.1.10",
+    "socket.io-client": "^4.8.4"
   }
 }

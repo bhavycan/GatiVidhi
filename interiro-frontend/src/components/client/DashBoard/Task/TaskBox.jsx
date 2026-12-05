@@ -24,7 +24,7 @@ const TaskBox = ({ showPopcard, projectId, startDate, endDate }) => {
 
   useEffect(() => {
     if (taskIsOpen) {
-      showPopcard("Task Is opened")
+      showPopcard("Tasks")
     } else {
       showPopcard("", false)
     }

@@ -8,7 +8,7 @@ const RoomBox = ({ showPopcard, activeRooms = [] }) => {
 
   useEffect(() => {
     if (roomIsOpen) {
-      showPopcard("room Is opened");
+      showPopcard("Rooms");
     } else {
       showPopcard("", false);
     }

@@ -11,7 +11,8 @@ build/
 .next/
 out/
 coverage/
-public/build/          # e.g. Vite + React
+# e.g. Vite + React
+public/build/
 tmp/
 temp/
 
@@ -19,8 +20,11 @@ temp/
 #  Env & secrets
 ###############################
 .env
-.env.*                 # .env.local, .env.development, etc.
-*.pem                  # certs / keys
+# .env.local, .env.development, etc.
+.env.*
+!.env.example
+# certs / keys
+*.pem
 
 ###############################
 #  Logs & reports
