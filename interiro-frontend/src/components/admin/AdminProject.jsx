@@ -3,17 +3,18 @@ import { AnimatePresence, motion } from 'motion/react'
 import { useNavigate } from 'react-router-dom'
 import Butterfly from '../../templates/Butterfly'
 import AdminNavbar from '../../templates/AdminNavbar'
-import CustomButtom from '../../templates/CustomButtom'
+import CustomButton from '../../templates/CustomButton'
 import Dropdown from '../../templates/Dropdown'
 import { usePopcard } from '../../context/PopCardContext'
 import axios from 'axios'
 import { API_BASE } from '../../config.js'
 
 const initialForm = { projectName: '', description: '', estimatedEndDate: '' }
-const STATUS_OPTIONS = ['ongoing', 'completed', 'cancelled']
+const STATUS_OPTIONS = ['ongoing', 'on-hold', 'completed', 'cancelled']
 
 const statusColor = {
   ongoing: 'text-yellow-700',
+  'on-hold': 'text-orange-600',
   completed: 'text-green-700',
   cancelled: 'text-red-600',
 }
@@ -162,6 +163,10 @@ const AdminProject = () => {
     }
   }
 
+  // Delete state
+  const [deleteTarget, setDeleteTarget] = useState(null)
+  const [deleteLoading, setDeleteLoading] = useState(false)
+
   // Update state
   const [editingId, setEditingId] = useState(null)
   const [editForm, setEditForm] = useState({ projectName: '', description: '', estimatedEndDate: '', status: '' })
@@ -176,11 +181,32 @@ const AdminProject = () => {
       setClients(userData?.users || [])
       setProjects(projectData?.projects || [])
     } catch (error) {
-      if (error.response?.status === 401 || error.response?.status === 400) {
-        navigate('/admin/login')
-      }
+      // 401 → redirected to /admin/login by the global axios interceptor
+      console.error('Failed to load projects', error)
     } finally {
       setDataLoading(false)
+    }
+  }
+
+  // Each client account has exactly one project, so only offer clients without one.
+  const assignableClients = clients.filter(
+    (c) => !projects.some((p) => String(p.clientId?._id || p.clientId) === String(c._id))
+  )
+
+  const handleDelete = async () => {
+    if (!deleteTarget) return
+    setDeleteLoading(true)
+    try {
+      await axios.post(`${API_BASE}/project/delete`, { id: deleteTarget._id }, { withCredentials: true })
+      showPopcard('Project deleted.', true, 2500)
+      setDeleteTarget(null)
+      if (editingId === deleteTarget._id) cancelEdit()
+      fetchData()
+    } catch (error) {
+      const msg = error.response?.data || 'Something went wrong.'
+      showPopcard(typeof msg === 'string' ? msg : 'Something went wrong.', false, 2500)
+    } finally {
+      setDeleteLoading(false)
     }
   }
 
@@ -265,6 +291,8 @@ const AdminProject = () => {
       <nav className='z-10 fixed mt-[10%] right-4 md:top-6 md:right-8'>
         <motion.div
           onClick={() => setOpen(!isopen)}
+          role='button'
+          aria-label='Open menu'
           className="admin-menuicon w-10 h-10 md:w-12 md:h-12 items-center justify-center flex cursor-pointer">
           <i className="ri-menu-fill text-3xl text-white opacity-90"></i>
         </motion.div>
@@ -294,7 +322,7 @@ const AdminProject = () => {
             exit={{ opacity: 0, scaleY: 0 }}
             className='w-[80%] md:w-[40%] h-[10%] rounded-lg absolute z-20 top-0 left-0'
           >
-            <CustomButtom message={popcard.message} />
+            <CustomButton message={popcard.message} />
           </motion.div>
         )}
       </AnimatePresence>
@@ -360,7 +388,12 @@ const AdminProject = () => {
 
                     <motion.div initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.42 }}>
                       <label className='block text-black font-medium mb-2'>Assign Client</label>
-                      <ClientDropdown clients={clients} selected={selectedClient} onSelect={setSelectedClient} />
+                      <ClientDropdown clients={assignableClients} selected={selectedClient} onSelect={setSelectedClient} />
+                      {!dataLoading && assignableClients.length === 0 && (
+                        <p className='text-xs font-semibold opacity-60 mt-2 pl-2'>
+                          Every client already has a project. <span onClick={() => navigate('/admin/client')} className='text-[#883bbc] underline cursor-pointer'>Add a new client</span> first.
+                        </p>
+                      )}
                     </motion.div>
 
                     <motion.div initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.49 }}>
@@ -581,6 +614,11 @@ const AdminProject = () => {
                   >
                     {/* Project Info Row */}
                     <div className='px-4 py-3'>
+                      {project.clientId?.name && (
+                        <p className='text-[11px] font-bold uppercase tracking-wide opacity-50 mb-1 flex items-center gap-1'>
+                          <i className='ri-user-line'></i> {project.clientId.name}
+                        </p>
+                      )}
                       <div className='flex items-start justify-between'>
                         <div className='flex items-center gap-3'>
                           <div className='w-9 h-9 rounded-full bg-[#883bbc] flex items-center justify-center shrink-0'>
@@ -597,9 +635,17 @@ const AdminProject = () => {
                           <span className={`text-xs font-bold capitalize ${statusColor[project.status] || 'opacity-60'}`}>{project.status}</span>
                           <button
                             onClick={() => editingId === project._id ? cancelEdit() : openEdit(project)}
+                            aria-label='Edit project'
                             className='w-8 h-8 rounded-full bg-[#883bbc]/10 border border-[#883bbc]/40 flex items-center justify-center'
                           >
                             <i className={`text-[#883bbc] text-sm ${editingId === project._id ? 'ri-close-line' : 'ri-edit-line'}`}></i>
+                          </button>
+                          <button
+                            onClick={() => setDeleteTarget(project)}
+                            aria-label='Delete project'
+                            className='w-8 h-8 rounded-full bg-red-50 border border-red-200 flex items-center justify-center'
+                          >
+                            <i className='ri-delete-bin-line text-red-500 text-sm'></i>
                           </button>
                         </div>
                       </div>
@@ -714,6 +760,54 @@ const AdminProject = () => {
 
         </div>
       </main>
+      <AnimatePresence>
+        {deleteTarget && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setDeleteTarget(null)}
+            className='fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm px-6'
+          >
+            <motion.div
+              initial={{ scale: 0.85, opacity: 0, y: 20 }}
+              animate={{ scale: 1, opacity: 1, y: 0 }}
+              exit={{ scale: 0.85, opacity: 0, y: 20 }}
+              transition={{ duration: 0.3, ease: [0.25, 1, 0.5, 1] }}
+              onClick={e => e.stopPropagation()}
+              className='w-full max-w-sm rounded-2xl bg-[#F7D6F3] shadow-2xl border border-[#883bbc] overflow-hidden'
+            >
+              <div className='px-6 py-5'>
+                <div className='w-12 h-12 rounded-full bg-red-500 flex items-center justify-center mb-4'>
+                  <i className='ri-delete-bin-2-line text-white text-2xl'></i>
+                </div>
+                <h3 className='text-lg font-bold'>Delete Project?</h3>
+                <p className='text-sm font-semibold opacity-60 mt-1'>
+                  This permanently deletes <span className='text-black opacity-100'>{deleteTarget.projectName}</span> with all its updates, photos, reports, tasks, approvals, payment plan, chats and 3D files. The client account is kept. This cannot be undone.
+                </p>
+              </div>
+              <div className='flex border-t border-[#883bbc]'>
+                <button
+                  onClick={() => setDeleteTarget(null)}
+                  className='flex-1 py-3 text-sm font-semibold text-gray-500 hover:bg-gray-50 transition-colors'
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={handleDelete}
+                  disabled={deleteLoading}
+                  className='flex-1 py-3 text-sm font-bold text-white bg-red-500 hover:bg-red-600 transition-colors flex items-center justify-center gap-2 disabled:opacity-60'
+                >
+                  {deleteLoading
+                    ? <i className='ri-loader-4-line animate-spin'></i>
+                    : <><i className='ri-delete-bin-line'></i> Yes, Delete</>
+                  }
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   )
 }

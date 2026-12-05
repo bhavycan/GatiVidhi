@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 
 const clamp = (value, min, max) => Math.max(min, Math.min(value, max));
 
-const clampOffset = (x, y, scale, imgSize, containerSize = null) => {
+const clampOffset = (x, y, scale, imgSize) => {
   if (scale <= 1) return { x: 0, y: 0 }; // No offset needed when not zoomed
   
   const scaledWidth = imgSize.width * scale;
@@ -34,7 +34,6 @@ const ImagePortal = ({ tapNumber, setTap, images: imagesProp }) => {
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [startOffset, setStartOffset] = useState({ x: 0, y: 0 });
   const [imgSize, setImgSize] = useState({ width: 0, height: 0 });
-  const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
 
   const imgRef = useRef(null);
   const containerRef = useRef(null);
@@ -55,10 +54,8 @@ const ImagePortal = ({ tapNumber, setTap, images: imagesProp }) => {
     const updateSizes = () => {
       if (imgRef.current && containerRef.current) {
         const { offsetWidth: imgWidth, offsetHeight: imgHeight } = imgRef.current;
-        const { offsetWidth: containerWidth, offsetHeight: containerHeight } = containerRef.current;
         
         setImgSize({ width: imgWidth, height: imgHeight });
-        setContainerSize({ width: containerWidth, height: containerHeight });
       }
     };
     
@@ -97,18 +94,16 @@ const ImagePortal = ({ tapNumber, setTap, images: imagesProp }) => {
       // Exit zoom mode and enable drag mode
       resetZoom();
       setMenu(true); // Show menu when exiting zoom mode
-      console.log("Zoom mode deactivated - Drag mode enabled");
     } else {
       // Enter zoom mode and disable drag mode
       setZoomMode(true);
       setDragMode(false);
       setScale(2.5);
       setMenu(false); // Hide menu when entering zoom mode
-      console.log("Zoom mode activated - Drag mode disabled");
     }
   };
 
-  const handleImageClick = (e) => {
+  const handleImageClick = () => {
     
     const now = Date.now();
     const DOUBLE_CLICK_DELAY = 300;
@@ -163,12 +158,12 @@ const ImagePortal = ({ tapNumber, setTap, images: imagesProp }) => {
       // Handle panning in zoom mode with proper boundary checking
       const newX = e.touches[0].clientX - startOffset.x;
       const newY = e.touches[0].clientY - startOffset.y;
-      const clamped = clampOffset(newX, newY, scale, imgSize, containerSize);
+      const clamped = clampOffset(newX, newY, scale, imgSize);
       setOffset(clamped);
     }
   };
 
-  const handleTouchEnd = (e) => {
+  const handleTouchEnd = () => {
     
     
     setIsZooming(false);
@@ -177,7 +172,6 @@ const ImagePortal = ({ tapNumber, setTap, images: imagesProp }) => {
     // If scale is very close to 1, exit zoom mode and enable drag mode
     if (scale <= 1.1) {
       resetZoom(); // This will set dragMode to true
-      console.log("Auto-exiting zoom mode - Drag mode enabled");
     }
   };
 
@@ -192,7 +186,7 @@ const ImagePortal = ({ tapNumber, setTap, images: imagesProp }) => {
       const handleMouseMove = (e) => {
         const newX = e.clientX - startOffset.x;
         const newY = e.clientY - startOffset.y;
-        const clamped = clampOffset(newX, newY, scale, imgSize, containerSize);
+        const clamped = clampOffset(newX, newY, scale, imgSize);
         setOffset(clamped);
       };
       
@@ -206,13 +200,17 @@ const ImagePortal = ({ tapNumber, setTap, images: imagesProp }) => {
     }
   };
 
-  const images = imagesProp?.length > 0 ? imagesProp : [
-    "https://images.unsplash.com/photo-1629746958979-08060ed5bf0b?q=80&w=1170&auto=format&fit=crop&ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D",
-    "https://images.unsplash.com/photo-1626367771676-96d7bf35953f?q=80&w=1170&auto=format&fit=crop&ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D",
-    "https://images.unsplash.com/photo-1636071659185-5e2b6596a42c?q=80&w=1246&auto=format&fit=crop&ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D",
-    "https://images.unsplash.com/photo-1623434049228-b9146d9b1be6?q=80&w=735&auto=format&fit=crop&ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D",
-    "https://images.unsplash.com/photo-1719002906692-32dcef8010e7?q=80&w=606&auto=format&fit=crop&ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D",
-  ];
+  const images = imagesProp?.length > 0 ? imagesProp : [];
+
+  // Opens the full-resolution photo in the browser / system viewer, where it can be saved.
+  // (Cross-origin <a download> is ignored by browsers, so a new tab is the reliable option.)
+  const handleDownload = (e) => {
+    e.stopPropagation();
+    const src = images[iscurr];
+    if (!src) return;
+    const url = src.includes('res.cloudinary.com') ? src.replace('/upload/', '/upload/fl_attachment/') : src;
+    window.open(url, '_blank', 'noopener');
+  };
 
   return createPortal(
     <motion.div
@@ -290,7 +288,7 @@ const ImagePortal = ({ tapNumber, setTap, images: imagesProp }) => {
           >
             <div className="title w-full pb-[2%] border-b-2 border-white/50 font-semibold">
               <h1 className="text-4xl text-white">
-                Play<span className="text-[#883bbc]">Ground</span>
+                Photo<span className="text-[#883bbc]">Viewer</span>
               </h1>
             </div>
 
@@ -303,13 +301,11 @@ const ImagePortal = ({ tapNumber, setTap, images: imagesProp }) => {
                   if (isZoomMode) {
                     resetZoom(); // This will enable drag mode
                     setMenu(true); // Show menu when manually exiting zoom
-                    console.log("Manual zoom exit - Drag mode enabled");
                   } else {
                     setZoomMode(true);
                     setDragMode(false);
                     setScale(2.5);
                     setMenu(false); // Hide menu when entering zoom
-                    console.log("Manual zoom enter - Drag mode disabled");
                   }
                 }}
               >
@@ -334,7 +330,8 @@ const ImagePortal = ({ tapNumber, setTap, images: imagesProp }) => {
               <motion.div
                 whileTap={{ scale: 0.9 }}
                 className="flex-1 h-12 rounded-lg text-white flex items-center justify-center bg-[#883bbc] cursor-pointer"
-                onClick={(e) => e.stopPropagation()}
+                onClick={handleDownload}
+                aria-label="Download photo"
               >
                 <i className="ri-download-fill text-2xl"></i>
               </motion.div>

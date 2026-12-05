@@ -2,7 +2,7 @@ import { AnimatePresence, motion } from "motion/react";
 import React, { useEffect, useState } from "react";
 import axios from "axios";
 import ProgressTree from "./ProgressTree";
-import ProfressCore from "./ProfressCore";
+import ProgressCore from "./ProgressCore";
 import { API_BASE } from '../../../../config.js'
 
 const Progress = ({ showPopcard, projectId }) => {
@@ -24,7 +24,7 @@ const Progress = ({ showPopcard, projectId }) => {
 
   useEffect(() => {
     if (!progressisOpen) return
-    showPopcard("Progress Card Opened", true, 2000)
+    showPopcard("Progress", true, 2000)
   }, [progressisOpen])
 
   const tasks = taskData?.tasks || []
@@ -50,7 +50,7 @@ const Progress = ({ showPopcard, projectId }) => {
         <AnimatePresence>
           {progressisOpen
             ? <ProgressTree tasks={tasks} completedCount={completedCount} onBack={() => setprogressOpen(false)} />
-            : <ProfressCore completedCount={completedCount} totalCount={tasks.length} lastUpdated={taskData?.lastUpdated} />
+            : <ProgressCore completedCount={completedCount} totalCount={tasks.length} lastUpdated={taskData?.lastUpdated} />
           }
         </AnimatePresence>
       </motion.div>

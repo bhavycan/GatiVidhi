@@ -2,9 +2,11 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import axios from 'axios'
 import { AnimatePresence } from 'motion/react'
-import CustomButtom from '../../templates/CustomButtom'
+import CustomButton from '../../templates/CustomButton'
 import ForgotPassword from '../../templates/ForgotPassword'
 import { API_BASE } from '../../config.js'
+import { errorMessage } from '../../lib/http.js'
+import { BRAND, copyright } from '../../brand.js'
 
 const AdminLogin = () => {
   const [email, setEmail] = useState('')
@@ -12,20 +14,25 @@ const AdminLogin = () => {
   const [error, setError] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [showForgot, setShowForgot] = useState(false)
+  const [loading, setLoading] = useState(false)
   const navigate = useNavigate()
 
   const handleSubmit = async (e) => {
     e.preventDefault()
     setError('')
+    if (loading) return
+    setLoading(true)
     try {
       await axios.post(
         `${API_BASE}/admin/login`,
-        { email, password },
+        { email: email.trim(), password },
         { withCredentials: true }
       )
       navigate('/admin/profile')
     } catch (err) {
-      setError(err.response?.data || 'Something went wrong')
+      setError(errorMessage(err, 'Something went wrong'))
+    } finally {
+      setLoading(false)
     }
   }
 
@@ -61,7 +68,7 @@ const AdminLogin = () => {
           </header>
 
           <figure className='hidden md:block w-56 h-72 lg:w-64 lg:h-80 mx-auto overflow-hidden shadow-2xl shadow-[#883bbc] rounded-t-full border-2 border-[#883bbc] px-1 py-1 mt-10'>
-            <img className='w-full h-full object-cover' src='https://plus.unsplash.com/premium_photo-1691030254390-aa56b22e6a45?w=600&auto=format&fit=crop&q=60&ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxzZWFyY2h8MTN8fGluZGlhbiUyMGd1eXxlbnwwfHwwfHx8MA%3D%3D' alt='' />
+            <img className='w-full h-full object-contain p-5 bg-gradient-to-b from-[#F7D6F3] to-white' src='/images/app-icon.png' alt={BRAND.appName} />
           </figure>
 
           <article className='hidden md:flex w-full mt-6 flex-col items-start font-semibold opacity-80'>
@@ -69,14 +76,14 @@ const AdminLogin = () => {
               <i className='ri-arrow-left-line text-xl'></i>
               <span>Back to Home</span>
             </button>
-            <h1 className='text-sm mt-4 opacity-50 text-black'>All right@TanikaAssociate</h1>
+            <p className='text-sm mt-4 opacity-50 text-black'>{copyright}</p>
           </article>
         </div>
 
         <div className='w-full md:w-1/2 flex flex-col items-center justify-center px-[8%] py-[6%] md:py-[4%]'>
 
           <figure className='md:hidden w-36 h-44 overflow-hidden shadow-2xl shadow-[#883bbc] rounded-t-full border-2 border-[#883bbc] px-1 py-1 mb-6'>
-            <img className='w-full h-full object-cover' src='https://plus.unsplash.com/premium_photo-1691030254390-aa56b22e6a45?w=600&auto=format&fit=crop&q=60&ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxzZWFyY2h8MTN8fGluZGlhbiUyMGd1eXxlbnwwfHwwfHx8MA%3D%3D' alt='' />
+            <img className='w-full h-full object-contain p-5 bg-gradient-to-b from-[#F7D6F3] to-white' src='/images/app-icon.png' alt={BRAND.appName} />
           </figure>
 
           <form onSubmit={handleSubmit} className='logininfo w-full max-w-sm md:max-w-md px-[5%] py-[4%] flex flex-col gap-6'>
@@ -118,7 +125,7 @@ const AdminLogin = () => {
 
 
             <div className='w-full h-[10vh] -mt-[9%]'>
-              <CustomButtom text='Login' />
+              <CustomButton text={loading ? 'Logging in…' : 'Login'} />
             </div>
 
             <button type='button' onClick={() => setShowForgot(true)}
@@ -134,7 +141,7 @@ const AdminLogin = () => {
               <i className='ri-arrow-left-line text-xl'></i>
               <span>Back to Home</span>
             </button>
-            <h1 className='text-sm mt-4 opacity-50 text-black'>All right@TanikaAssociate</h1>
+            <p className='text-sm mt-4 opacity-50 text-black'>{copyright}</p>
           </article>
         </div>
 

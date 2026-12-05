@@ -1,7 +1,7 @@
 import { motion } from 'motion/react'
 import React from 'react'
 
-const CustomButtom = ({message, text}) => {
+const CustomButton = ({message, text}) => {
   
   return (
     
@@ -37,4 +37,4 @@ const CustomButtom = ({message, text}) => {
   )
 }
 
-export default CustomButtom
+export default CustomButton

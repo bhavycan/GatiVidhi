@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { motion, AnimatePresence } from 'motion/react'
 import axios from 'axios'
 import { API_BASE } from '../config.js'
+import { errorMessage } from '../lib/http.js'
 
 // role: 'user' | 'admin' | 'worker'
 const ForgotPassword = ({ role, onClose }) => {
@@ -24,7 +25,7 @@ const ForgotPassword = ({ role, onClose }) => {
       setStep(2)
       setMsg({ text: 'OTP sent! Check your inbox.', error: false })
     } catch (err) {
-      setMsg({ text: err.response?.data || 'Failed to send OTP', error: true })
+      setMsg({ text: errorMessage(err, 'Failed to send OTP'), error: true })
     } finally { setLoading(false) }
   }
 
@@ -41,7 +42,7 @@ const ForgotPassword = ({ role, onClose }) => {
       setDone(true)
       setMsg({ text: 'Password reset successfully! You can now log in.', error: false })
     } catch (err) {
-      setMsg({ text: err.response?.data || 'Failed to reset password', error: true })
+      setMsg({ text: errorMessage(err, 'Failed to reset password'), error: true })
     } finally { setLoading(false) }
   }
 

@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import CommentBox from './CommentBox';
 import { AnimatePresence, motion } from 'motion/react';
 import ImagePortal from '../Portals/ImagePortal';
-import 'photoswipe/style.css';
 import { createPortal } from 'react-dom';
 
 const VideoModal = ({ src, onClose }) => createPortal(
@@ -35,15 +34,12 @@ const VideoModal = ({ src, onClose }) => createPortal(
 );
 
 
-const UpdateCard = ({ update, setShareOpen }) => {
+// Shows one daily update: photo carousel, videos, work done/left and actions.
+//   label        → small heading above the date ("Latest Update" on the dashboard)
+//   setShareOpen → when given, a Share button opens the parent's share sheet
+const UpdateCard = ({ update, setShareOpen, label = 'Daily Update' }) => {
 
-  const images = (update?.images && update.images.length > 0)
-    ? update.images
-    : [
-        'https://images.unsplash.com/photo-1629746958979-08060ed5bf0b?q=80&w=1170&auto=format&fit=crop',
-        'https://images.unsplash.com/photo-1626367771676-96d7bf35953f?q=80&w=1170&auto=format&fit=crop',
-        'https://images.unsplash.com/photo-1636071659185-5e2b6596a42c?q=80&w=1246&auto=format&fit=crop',
-      ]
+  const images = update?.images?.length > 0 ? update.images : []
 
   const dateLabel = update?.createdAt
     ? new Date(update.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })
@@ -71,13 +67,25 @@ const UpdateCard = ({ update, setShareOpen }) => {
   }
 
   useEffect(() => {
-    if(!isTap){
+    if (!isTap && images.length > 1) {
       const interval = setInterval(() => {
         setclick((prev) => (prev + 1) % images.length);
       }, 5000);
       return () => clearInterval(interval);
     }
-  },[isTap])
+  }, [isTap, images.length])
+
+  if (!update) {
+    return (
+      <div className='w-full rounded-2xl bg-white/60 backdrop-blur-md border border-white/70 shadow-xl shadow-[#883bbc]/10 px-4 py-8 flex flex-col items-center text-center gap-2'>
+        <div className="w-12 h-12 rounded-xl bg-[#883bbc]/10 flex items-center justify-center">
+          <i className="ri-megaphone-line text-2xl text-[#883bbc]"></i>
+        </div>
+        <p className='font-bold'>No updates yet</p>
+        <p className='text-sm font-semibold opacity-60'>Daily progress with photos will appear here as soon as work begins.</p>
+      </div>
+    )
+  }
 
 
   return (
@@ -94,12 +102,13 @@ const UpdateCard = ({ update, setShareOpen }) => {
             <i className="ri-megaphone-fill text-lg text-white"></i>
           </div>
           <div>
-            <p className="text-xs font-semibold text-[#883bbc]/70 uppercase tracking-wider">Latest Update</p>
+            <p className="text-xs font-semibold text-[#883bbc]/70 uppercase tracking-wider">{label}</p>
             <h4 className="text-base font-bold leading-tight">{dateLabel}</h4>
           </div>
         </div>
 
         {/* Image carousel */}
+        {images.length > 0 && (
         <div className='w-full relative rounded-xl overflow-hidden'>
           <motion.div className='w-full h-56 md:h-72 lg:h-80 rounded-xl overflow-hidden'>
             {!isTap && (
@@ -151,9 +160,10 @@ const UpdateCard = ({ update, setShareOpen }) => {
                     : 'w-2 h-2 bg-white/70'
                 }`}
               />
-            ))}z
+            ))}
           </div>
         </div>
+        )}
 
         {/* Video previews */}
         <AnimatePresence>
@@ -221,9 +231,11 @@ const UpdateCard = ({ update, setShareOpen }) => {
         {/* Actions */}
         <motion.div className='w-full mt-5 font-semibold text-lg'>
           <div className='w-full flex items-center gap-2 justify-center h-12'>
-            <button onClick={() => setShareOpen(true)} className='w-[50%] px-2 py-2 bg-[#883bbc] text-white rounded-md h-full'>
-              <i className="ri-share-fill text-2xl"></i>
-            </button>
+            {setShareOpen && (
+              <button onClick={() => setShareOpen(true)} aria-label='Share update' className='flex-1 px-2 py-2 bg-[#883bbc] text-white rounded-md h-full'>
+                <i className="ri-share-fill text-2xl"></i>
+              </button>
+            )}
             <CommentBox update={update} />
           </div>
         </motion.div>

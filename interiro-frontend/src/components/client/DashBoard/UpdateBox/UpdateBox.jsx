@@ -17,7 +17,9 @@ const UpdateBox = ({ showPopcard }) => {
         const list = data?.updates ?? [];
         setUpdateCount(list.length);
         setUpdates([...list].reverse()); // oldest first (welcome update at top)
-      } catch (_) {}
+      } catch {
+        setUpdateCount(0);
+      }
     };
     fetchUpdates();
   }, []);
@@ -25,7 +27,7 @@ const UpdateBox = ({ showPopcard }) => {
   useEffect(() => {
     
     if (updateisOpen) {
-      showPopcard("Update Card Opened");
+      showPopcard("Updates");
 
    
     }else{

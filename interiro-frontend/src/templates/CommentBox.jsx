@@ -20,7 +20,7 @@ const CommentBox = ({ update }) => {
   }
 
   return (
-    <motion.div className='w-[50%] h-full relative'>
+    <motion.div className='flex-1 h-full relative'>
       <motion.div
         whileTap={{ scale: .9 }}
         onClick={handleClick}

@@ -1,4 +1,5 @@
 import { useNavigate } from "react-router-dom";
+import { BRAND, copyright, splitTwoTone } from "../brand.js";
 
 const HomePage = () => {
   const navigate = useNavigate();
@@ -7,19 +8,19 @@ const HomePage = () => {
     {
       label: "Admin",
       icon: "ri-shield-user-line",
-      desc: "Manage projects, tasks and reports",
+      desc: "Run projects, clients, teams and payments",
       path: "/admin/login",
     },
     {
-      label: "Client",
-      icon: "ri-user-3-line",
-      desc: "Track your project progress",
+      label: "Homeowner",
+      icon: "ri-home-heart-line",
+      desc: "Follow your project, approvals and payments",
       path: "/user/login",
     },
     {
-      label: "Worker",
+      label: "Site team",
       icon: "ri-tools-line",
-      desc: "View daily tasks and updates",
+      desc: "Send daily site photos and progress",
       path: "/worker/login",
     },
   ];
@@ -53,11 +54,12 @@ const HomePage = () => {
       <main className="w-full min-h-screen relative z-40 flex flex-col items-center justify-center px-[8%] py-[10%]">
         <header className="text-center mb-12 ">
           <div className="text-5xl md:text-6xl font-semibold tracking-tight flex justify-center mt-[10%]">
-            <h1>Gati</h1>
-            <h1 className="text-zinc-500">Vidhi</h1>
+            <h1>{splitTwoTone(BRAND.appName)[0]}</h1>
+            <h1 className="text-zinc-500">{splitTwoTone(BRAND.appName)[1]}</h1>
           </div>
-          <p className="text-zinc-500 font-bold text-md opacity-70 mt-3">
-            Welcome! Who are you?
+          <p className="text-zinc-600 font-semibold text-sm mt-1">by {BRAND.companyName}</p>
+          <p className="text-zinc-500 font-bold text-md opacity-70 mt-4">
+            Welcome! How are you signing in?
           </p>
         </header>
 
@@ -85,7 +87,7 @@ const HomePage = () => {
         </div>
 
         <p className="text-sm mt-16 opacity-40 text-white font-semibold">
-          All rights @ GatiVidhi
+          {copyright}
         </p>
       </main>
     </div>

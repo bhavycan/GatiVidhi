@@ -12,6 +12,7 @@ const TYPE_STYLES = {
   ticket:   { icon: 'ri-ticket-line',             color: 'bg-green-500 text-white',  label: 'Ticket',   path: '/user/ticket' },
   report:   { icon: 'ri-file-text-line',          color: 'bg-orange-400 text-white', label: 'Report',   path: '/user/report' },
   approval: { icon: 'ri-checkbox-circle-line',    color: 'bg-amber-500 text-white',  label: 'Approval', path: '/user/approval' },
+  payment:  { icon: 'ri-money-rupee-circle-line', color: 'bg-emerald-500 text-white', label: 'Payment', path: '/user/payments' },
 }
 
 const Notification = ({ state, onClear }) => {
@@ -25,39 +26,30 @@ const Notification = ({ state, onClear }) => {
   const day = moment().format('dddd');
 
   useEffect(() => {
-    const fetch = async () => {
+    const load = async () => {
       try {
         const { data } = await axios.get(`${API_BASE}/project/notifications`, { withCredentials: true });
         setNotifications(data?.notifications || []);
-      } catch (_) {}
-      finally { setLoading(false); }
+      } catch {
+        // panel simply shows "No updates" when the request fails
+      } finally { setLoading(false); }
     };
-    fetch();
+    load();
   }, []);
 
-   const deleteNotification = (index) => {
-  const fetch = async () => {
-    try {
-      await axios.get(`${API_BASE}/project/notifications/delete/${index}`, {
-        withCredentials: true
-      });
-    } catch (_) {}
-    finally { setLoading(false); }
+  // Notifications are removed server-side by id (the list is shown newest-first,
+  // so positions do not match the stored order).
+  const deleteNotification = (id) => {
+    if (!id) return;
+    axios.delete(`${API_BASE}/project/notifications/${id}`, { withCredentials: true }).catch(() => {});
   };
-  fetch();
-};
 
   useEffect(() => {
     if (!loading && notifications.length === 0) {
       const timer = setTimeout(() => setNotification(false), 2000);
       return () => clearTimeout(timer);
     }
-
-    
-   
-
-
-  }, [notifications, loading]);
+  }, [notifications, loading, setNotification]);
 
   const closePanel = (remaining) => {
     if (onClear) onClear(remaining ?? notifications.length);
@@ -70,25 +62,23 @@ const Notification = ({ state, onClear }) => {
       await axios.post(`${API_BASE}/project/notifications/clear`, {}, { withCredentials: true });
       setNotifications([]);
       closePanel(0);
-    } catch (_) {
+    } catch {
       setClearing(false);
     }
   };
 
-  const handleNotifClick = (type) => {
-    const path = TYPE_STYLES[type]?.path;
-    if (path) {
-      
-      setNotification(false);
-      navigate(path);
-      handleRemove(index)
-    }
+  const handleRemove = (item) => {
+    setNotifications(prev => prev.filter(n => n !== item));
+    deleteNotification(item._id);
   };
 
-  const handleRemove = (index) => {
-    setNotifications(prev => prev.filter((_, i) => i !== index));
-    console.log(index)
-    deleteNotification(index)
+  // Tapping a notification opens the related screen and dismisses it.
+  const handleNotifClick = (item) => {
+    const path = TYPE_STYLES[item.type]?.path;
+    handleRemove(item);
+    if (onClear) onClear(Math.max(notifications.length - 1, 0));
+    setNotification(false);
+    if (path) navigate(path);
   };
 
   const handleMainDrag = (e, info) => {
@@ -97,9 +87,9 @@ const Notification = ({ state, onClear }) => {
     }
   };
 
-  const handleDragEnd = (index, info) => {
+  const handleDragEnd = (item, info) => {
     if (info.offset.x > 60 && info.offset.x > Math.abs(info.offset.y)) {
-      handleRemove(index);
+      handleRemove(item);
     }
   };
 
@@ -134,9 +124,9 @@ const Notification = ({ state, onClear }) => {
           className="title w-full pb-[5%] border-b-2 border-white font-semibold"
         >
           <h1 className="text-4xl">
-            Daily <span className="inline-block text-white">Notification</span>.
+            Your <span className="inline-block text-white">Notifications</span>.
           </h1>
-          <h3 className="opacity-80 font-bold">Find out what's new!</h3>
+          <h3 className="opacity-80 font-bold">Tap one to open it, swipe right to dismiss.</h3>
           <div className="date flex mt-[2%] items-center w-[50%] gap-[5%]">
             <div className="icon w-[12vw] h-[12vw] rounded-full bg-[#883bbc] items-center justify-center flex">
               <i className="ri-calendar-2-line text-3xl text-white opacity-90"></i>
@@ -172,8 +162,8 @@ const Notification = ({ state, onClear }) => {
                       drag
                       dragDirectionLock
                       dragConstraints={{ top: 0, left: 0, right: 100, bottom: 0 }}
-                      onDragEnd={(e, info) => handleDragEnd(index, info)}
-                      onClick={() => handleNotifClick(item.type,index)}
+                      onDragEnd={(e, info) => handleDragEnd(item, info)}
+                      onClick={() => handleNotifClick(item)}
                       transition={{ duration: 0.5, ease: [0.34, 1.56, 0.64, 1] }}
                       className="w-full mb-[2%] px-3 py-3 rounded-lg bg-white/50 flex items-center gap-3 cursor-pointer"
                     >
@@ -201,12 +191,12 @@ const Notification = ({ state, onClear }) => {
                     transition={{ duration: 0.2 }}
                     className="w-[50%] flex items-center justify-center rounded-md h-full bg-[#883bbc] text-white cursor-pointer"
                   >
-                    <h2 className="text-xl">clear</h2>
+                    <h2 className="text-lg font-semibold">Clear all</h2>
                   </motion.div>
                 </div>
               ) : (
                 <div className="w-full h-[7%] mt-[5%] font-semibold text-2xl opacity-80 text-white flex items-center justify-center">
-                  <h2>No Updates For you</h2>
+                  <h2>You're all caught up</h2>
                 </div>
               )
             )}

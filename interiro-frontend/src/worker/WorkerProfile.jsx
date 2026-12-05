@@ -34,7 +34,9 @@ const WorkerProfile = () => {
   const handleLogout = async () => {
     try {
       await axios.post(`${API_BASE}/worker/logout`, {}, { withCredentials: true })
-    } catch (_) {}
+    } catch {
+      // log out locally even if the server call fails
+    }
     navigate('/worker/login')
   }
 

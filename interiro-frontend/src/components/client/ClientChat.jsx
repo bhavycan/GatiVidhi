@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
-import { io } from 'socket.io-client'
+import { createSocket } from '../../lib/socket.js'
 import { useClientMsg } from '../../context/ClientMsgContext.jsx'
 import { AnimatePresence, motion } from 'motion/react'
 import axios from 'axios'
@@ -20,6 +20,34 @@ const UpdateRefCard = ({ updateRef }) => (
     </div>
   </div>
 )
+
+// Admin-attached references to an approval request or a support ticket
+const RefCard = ({ icon, label, title, subtitle, onRemove }) => (
+  <div className='flex items-start gap-2 bg-[#883bbc]/10 border border-[#883bbc]/30 rounded-xl px-3 py-2 mb-1'>
+    <i className={`${icon} text-[#883bbc] text-sm mt-0.5 shrink-0`}></i>
+    <div className='min-w-0 flex-1'>
+      <p className='text-[10px] font-bold text-[#883bbc] uppercase tracking-wide'>{label}</p>
+      <p className='text-xs font-semibold line-clamp-2'>{title}</p>
+      {subtitle && <p className='text-[11px] opacity-60 line-clamp-1'>{subtitle}</p>}
+    </div>
+    {onRemove && (
+      <button type='button' onClick={onRemove} className='w-6 h-6 rounded-full bg-[#883bbc]/20 flex items-center justify-center shrink-0'>
+        <i className='ri-close-line text-[#883bbc] text-xs'></i>
+      </button>
+    )}
+  </div>
+)
+
+const toMessage = (m) => ({
+  id: m._id,
+  from: m.senderRole,
+  text: m.text,
+  images: m.images || [],
+  updateRef: m.updateRef || null,
+  approvalRef: m.approvalRef || null,
+  ticketRef: m.ticketRef || null,
+  createdAt: m.createdAt,
+})
 
 // Renders images inside a message bubble
 const MessageImages = ({ images }) => (
@@ -43,14 +71,16 @@ const ClientChat = () => {
   // Clear unread badge when this page mounts
   useEffect(() => { clearCount() }, [])
   const taggedUpdate = state?.update || null
+  const taggedTicket = state?.ticket || null
 
   const [messages, setMessages] = useState([])
-  const [input, setInput] = useState('')
+  const [input, setInput] = useState(state?.draft || '')
   const [isopen, setOpen] = useState(false)
-  const [userId, setUserId] = useState(null)
+  const [ready, setReady] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [draftUpdate, setDraftUpdate] = useState(taggedUpdate)
+  const [draftTicket, setDraftTicket] = useState(taggedTicket)
   // Selected image files (before upload) + their local preview URLs
   const [selectedImages, setSelectedImages] = useState([])  // [{ file, preview }]
   const [uploading, setUploading] = useState(false)
@@ -60,22 +90,13 @@ const ClientChat = () => {
   const parent = useRef(null)
   const fileInputRef = useRef(null)
 
-  // Fetch userId and load history
+  // Load message history
   useEffect(() => {
     const init = async () => {
       try {
         const { data } = await axios.get(`${API_BASE}/chat/dm/my`, { withCredentials: true })
-        setUserId(String(data.userId))
-        setMessages(
-          (data.messages || []).map((m) => ({
-            id: m._id,
-            from: m.senderRole,
-            text: m.text,
-            images: m.images || [],
-            updateRef: m.updateRef || null,
-            createdAt: m.createdAt,
-          }))
-        )
+        setMessages((data.messages || []).map(toMessage))
+        setReady(true)
       } catch (err) {
         console.error('Failed to load DM history:', err)
         setError('Could not load messages. Please check your connection.')
@@ -86,32 +107,21 @@ const ClientChat = () => {
     init()
   }, [])
 
-  // Connect socket once userId is available
+  // Connect once history has loaded; the server identifies us from the login cookie.
   useEffect(() => {
-    if (!userId) return
+    if (!ready) return
 
-    const socket = io(`${API_BASE}/dm`, {
-      auth: { clientId: userId, role: 'client' },
-    })
+    const socket = createSocket('/dm', 'user')
     socketRef.current = socket
 
     socket.on('dm:message', (msg) => {
-      if (msg.senderRole === 'admin') {
-        setMessages((prev) => [...prev, {
-          id: msg._id,
-          from: 'admin',
-          text: msg.text,
-          images: msg.images || [],
-          updateRef: msg.updateRef || null,
-          createdAt: msg.createdAt,
-        }])
-      }
+      if (msg.senderRole === 'admin') setMessages((prev) => [...prev, toMessage(msg)])
     })
-
     socket.on('dm:error', (errMsg) => setError(errMsg))
+    socket.on('connect_error', () => setError('Chat is offline. Please check your connection or log in again.'))
 
     return () => socket.disconnect()
-  }, [userId])
+  }, [ready])
 
   // Auto-scroll
   useEffect(() => {
@@ -156,7 +166,7 @@ const ClientChat = () => {
         })
         uploadedUrls = data.urls || []
       }
-    } catch (err) {
+    } catch {
       setError('Image upload failed. Please try again.')
       setUploading(false)
       return
@@ -172,19 +182,21 @@ const ClientChat = () => {
       text,
       images: uploadedUrls,
       updateRef: draftUpdate,
+      ticketRef: draftTicket,
       createdAt: new Date().toISOString(),
     }])
 
     socketRef.current.emit('dm:send', {
-      targetClientId: userId,
       text,
       images: uploadedUrls,
       ...(draftUpdate ? { updateRef: draftUpdate } : {}),
+      ...(draftTicket ? { ticketRef: draftTicket } : {}),
     })
 
     setInput('')
     setSelectedImages([])
     setDraftUpdate(null)
+    setDraftTicket(null)
     setUploading(false)
   }
 
@@ -193,6 +205,8 @@ const ClientChat = () => {
       <nav className="z-10 fixed mt-[10%] right-4 md:top-6 md:right-8">
         <motion.div
           onClick={() => setOpen(!isopen)}
+          role='button'
+          aria-label='Open menu'
           className="menuicon w-10 h-10 md:w-12 md:h-12 items-center justify-center flex cursor-pointer"
         >
           <i className="ri-menu-fill text-3xl text-white opacity-90"></i>
@@ -277,6 +291,16 @@ const ClientChat = () => {
                         <UpdateRefCard updateRef={msg.updateRef} />
                       </div>
                     )}
+                    {msg.approvalRef?.approvalId && (
+                      <div className={`w-[75%] ${isClient ? 'mr-0' : 'ml-10'}`}>
+                        <RefCard icon='ri-checkbox-circle-line' label='About approval' title={msg.approvalRef.title} subtitle={msg.approvalRef.projectName} />
+                      </div>
+                    )}
+                    {msg.ticketRef?.ticketId && (
+                      <div className={`w-[75%] ${isClient ? 'mr-0' : 'ml-10'}`}>
+                        <RefCard icon='ri-ticket-2-line' label='About ticket' title={msg.ticketRef.note} />
+                      </div>
+                    )}
                     <div className={`flex ${isClient ? 'justify-end' : 'justify-start'} w-full`}>
                       {!isClient && (
                         <div className="w-8 h-8 rounded-full bg-[#883bbc] flex items-center justify-center shrink-0 mr-2 mt-1">
@@ -321,6 +345,12 @@ const ClientChat = () => {
                 <i className="ri-close-line text-[#883bbc] text-xs"></i>
               </button>
             </motion.div>
+          )}
+
+          {draftTicket && (
+            <div className='shrink-0'>
+              <RefCard icon='ri-ticket-2-line' label='Referencing ticket' title={draftTicket.note} onRemove={() => setDraftTicket(null)} />
+            </div>
           )}
 
           {/* Selected image previews */}

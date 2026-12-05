@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
-import { io } from 'socket.io-client'
+import { createSocket } from '../../lib/socket.js'
 import { useAdminMsg } from '../../context/AdminMsgContext.jsx'
 import { AnimatePresence, motion } from 'motion/react'
 import axios from 'axios'
@@ -68,9 +68,9 @@ const TicketRefCard = ({ ticketRef, dark, onRemove }) => (
 
 const ApprovalRefCard = ({ approvalRef, dark, onRemove }) => (
   <div className={`flex items-start gap-2 rounded-xl px-3 py-2 mb-1 border ${dark ? 'bg-white/20 border-white/30' : 'bg-[#883bbc]/10 border-[#883bbc]/30'}`}>
-    <i className={`ri-ticket-2-line text-sm mt-0.5 shrink-0 ${dark ? 'text-white/80' : 'text-[#883bbc]'}`}></i>
+    <i className={`ri-checkbox-circle-line text-sm mt-0.5 shrink-0 ${dark ? 'text-white/80' : 'text-[#883bbc]'}`}></i>
     <div className='min-w-0 flex-1'>
-      <p className={`text-[10px] font-bold uppercase tracking-wide ${dark ? 'text-white/70' : 'text-[#883bbc]'}`}>Referencing Ticket</p>
+      <p className={`text-[10px] font-bold uppercase tracking-wide ${dark ? 'text-white/70' : 'text-[#883bbc]'}`}>Referencing Approval</p>
       <p className={`text-xs font-semibold truncate ${dark ? 'text-white' : ''}`}>{approvalRef.title}</p>
       {approvalRef.projectName && (
         <p className={`text-[11px] line-clamp-1 ${dark ? 'text-white/60' : 'opacity-60'}`}>{approvalRef.projectName}</p>
@@ -110,11 +110,33 @@ const AdminChat = () => {
   const parent = useRef(null)
   const activeRef = useRef(null)
 
-  // Load conversations
+  // Load existing conversations, plus every client with a project so the admin can
+  // start a conversation with someone who has not written yet.
   useEffect(() => {
-    axios.get(`${API_BASE}/chat/dm/conversations`, { withCredentials: true })
-      .then(res => { setConversations(res.data.conversations || []); setLoadingConvs(false) })
-      .catch(() => setLoadingConvs(false))
+    Promise.all([
+      axios.get(`${API_BASE}/chat/dm/conversations`, { withCredentials: true }),
+      axios.get(`${API_BASE}/project/all`, { withCredentials: true }).catch(() => ({ data: { projects: [] } })),
+    ])
+      .then(([convRes, projectRes]) => {
+        const existing = convRes.data.conversations || []
+        const known = new Set(existing.map(c => String(c.clientId)))
+        const fresh = (projectRes.data.projects || [])
+          .filter(p => p.clientId?._id && !known.has(String(p.clientId._id)))
+          .map(p => ({
+            clientId: p.clientId._id,
+            clientName: p.clientId.name || 'Client',
+            clientEmail: p.clientId.email || '',
+            projectId: p._id,
+            projectName: p.projectName,
+            lastText: '',
+            lastRole: null,
+            lastAt: null,
+          }))
+          .sort((a, b) => a.clientName.localeCompare(b.clientName))
+        setConversations([...existing, ...fresh])
+      })
+      .catch(() => {})
+      .finally(() => setLoadingConvs(false))
   }, [])
 
   // Auto-select conversation when navigating from Approvals page
@@ -148,9 +170,7 @@ const AdminChat = () => {
 
   // Connect admin socket — joins admin-broadcast automatically to receive all messages
   useEffect(() => {
-    const socket = io(`${API_BASE}/dm`, {
-      auth: { role: 'admin' },
-    })
+    const socket = createSocket('/dm', 'admin')
     socketRef.current = socket
 
     // dm:message → full message for the open chat view (from specific room join)
@@ -172,18 +192,15 @@ const AdminChat = () => {
     })
 
     // dm:notify → lightweight event for conversations list (from admin-broadcast)
-    socket.on('dm:notify', ({ clientId: cid, lastText, lastRole, lastAt }) => {
+    socket.on('dm:notify', ({ clientId: cid, clientName, projectName, lastText, lastRole, lastAt }) => {
       const cidStr = String(cid)
       setConversations(prev => {
-        const exists = prev.find(c => String(c.clientId) === cidStr)
-        if (exists) {
-          return prev.map(c =>
-            String(c.clientId) === cidStr
-              ? { ...c, lastText, lastRole, lastAt }
-              : c
-          )
-        }
-        return [{ clientId: cid, clientName: 'Client', projectName: '', lastText, lastRole, lastAt }, ...prev]
+        const existing = prev.find(c => String(c.clientId) === cidStr)
+        const updated = existing
+          ? { ...existing, lastText, lastRole, lastAt }
+          : { clientId: cid, clientName: clientName || 'Client', projectName: projectName || '', lastText, lastRole, lastAt }
+        // Most recent conversation first
+        return [updated, ...prev.filter(c => String(c.clientId) !== cidStr)]
       })
     })
 
@@ -246,6 +263,8 @@ const AdminChat = () => {
       <nav className="z-10 fixed mt-[10%] right-4 md:top-6 md:right-8">
         <motion.div
           onClick={() => setOpen(!isopen)}
+          role='button'
+          aria-label='Open menu'
           className="admin-menuicon w-10 h-10 md:w-12 md:h-12 items-center justify-center flex cursor-pointer"
         >
           <i className="ri-menu-fill text-3xl text-white opacity-90"></i>
@@ -393,7 +412,7 @@ const AdminChat = () => {
             <div className="flex-1 overflow-y-auto mt-4 flex flex-col gap-2">
               {loadingConvs && <p className="text-center text-sm opacity-50 mt-8">Loading…</p>}
               {!loadingConvs && conversations.length === 0 && (
-                <p className="text-center text-sm opacity-50 mt-8">No conversations yet</p>
+                <p className="text-center text-sm opacity-50 mt-8">No clients with a project yet</p>
               )}
               {conversations.map((c, i) => (
                 <motion.button
@@ -414,7 +433,9 @@ const AdminChat = () => {
                       <span className="text-[10px] opacity-50 shrink-0 ml-2">{timeAgo(c.lastAt)}</span>
                     </div>
                     <p className="text-[11px] opacity-50 truncate">{c.projectName}</p>
-                    <p className="text-xs font-medium opacity-70 truncate mt-0.5">{c.lastText}</p>
+                    <p className={`text-xs font-medium truncate mt-0.5 ${c.lastAt ? 'opacity-70' : 'opacity-40 italic'}`}>
+                      {c.lastAt ? `${c.lastRole === 'admin' ? 'You: ' : ''}${c.lastText || '📷 Photo'}` : 'No messages yet — tap to start'}
+                    </p>
                   </div>
                   <i className="ri-arrow-right-s-line text-[#883bbc] text-xl shrink-0"></i>
                 </motion.button>

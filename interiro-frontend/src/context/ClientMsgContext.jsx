@@ -1,42 +1,32 @@
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
-import { io } from 'socket.io-client'
-import axios from 'axios'
-import { API_BASE } from '../config.js'
+import { createSocket } from '../lib/socket.js'
 
+// Unread admin-message badge for the client menu.
 const ClientMsgCtx = createContext({ count: 0, clearCount: () => {} })
+
+const CHAT_PATH = '/user/support'
 
 export const ClientMsgProvider = ({ children }) => {
   const [count, setCount] = useState(0)
-  const [userId, setUserId] = useState(null)
   const { pathname } = useLocation()
+  const pathRef = useRef(pathname)
+  const inClientArea = pathname.startsWith('/user/') && pathname !== '/user/login'
 
-  // Fetch userId once on mount
   useEffect(() => {
-    axios.get(`${API_BASE}/chat/dm/my`, { withCredentials: true })
-      .then(res => setUserId(String(res.data.userId)))
-      .catch(() => {})
-  }, [])
-
-  // Connect socket once userId is known
-  useEffect(() => {
-    if (!userId) return
-    const socket = io(`${API_BASE}/dm`, { auth: { clientId: userId, role: 'client' } })
-
-    socket.on('dm:message', (msg) => {
-      // Only count admin messages, and only when client is NOT on the chat page
-      if (msg.senderRole === 'admin' && window.location.pathname !== '/user/support') {
-        setCount(c => c + 1)
-      }
-    })
-
-    return () => socket.disconnect()
-  }, [userId])
-
-  // Auto-clear when client navigates to the chat page
-  useEffect(() => {
-    if (pathname === '/user/support') setCount(0)
+    pathRef.current = pathname
+    if (pathname === CHAT_PATH) setCount(0)
   }, [pathname])
+
+  // The server identifies the client from the login cookie — no id needed here.
+  useEffect(() => {
+    if (!inClientArea) return
+    const socket = createSocket('/dm', 'user')
+    socket.on('dm:message', (msg) => {
+      if (msg.senderRole === 'admin' && pathRef.current !== CHAT_PATH) setCount((c) => c + 1)
+    })
+    return () => socket.disconnect()
+  }, [inClientArea])
 
   return (
     <ClientMsgCtx.Provider value={{ count, clearCount: () => setCount(0) }}>
@@ -45,4 +35,5 @@ export const ClientMsgProvider = ({ children }) => {
   )
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const useClientMsg = () => useContext(ClientMsgCtx)

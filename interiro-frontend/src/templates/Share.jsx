@@ -7,7 +7,7 @@ const Share = ({ update, isShareOpen, setShareOpen }) => {
   const [copied, setCopied] = useState(false);
 
   const media = [
-    { src: '/images/logos/whatshapp.png', label: 'WhatsApp' },
+    { src: '/images/logos/whatsapp.png', label: 'WhatsApp' },
     { src: '/images/logos/facebook.png', label: 'Facebook' },
     { src: '/images/logos/x.png', label: 'X' },
     { src: '/images/logos/copy.png', label: 'Copy' },

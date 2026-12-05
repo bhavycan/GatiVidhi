@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import Butterfly from '../../templates/Butterfly'
 import Navbar from '../../templates/Navbar'
 import Dropdown from '../../templates/Dropdown'
 import ReportSummary from '../../templates/ReportSummary'
-import CustomButtom from '../../templates/CustomButtom'
+import CustomButton from '../../templates/CustomButton'
 import { usePopcard } from '../../context/PopCardContext'
 import { useNavigate } from 'react-router-dom'
 import axios from 'axios'
@@ -14,10 +14,16 @@ const Report = () => {
   const [isopen, setOpen] = useState(false)
   const [reports, setReports] = useState([])
   const [loading, setLoading] = useState(true)
-  const { showPopcard, popcard } = usePopcard()
+  const { popcard } = usePopcard()
   const parent = useRef(null)
   const navigate = useNavigate()
-  const option = ["Latest", "Oldest"]
+  const [sortOrder, setSortOrder] = useState('Latest')
+  const option = ['Latest', 'Oldest']
+
+  const sortedReports = useMemo(() => {
+    const list = [...reports].sort((a, b) => new Date(b.PublishedDate) - new Date(a.PublishedDate))
+    return sortOrder === 'Oldest' ? list.reverse() : list
+  }, [reports, sortOrder])
 
   const fetchReports = async () => {
     try {
@@ -48,7 +54,7 @@ const Report = () => {
           transition={{ duration: .5, ease: [0.34, 1.56, 0.64, 1] }}
           exit={{ opacity: 0, scaleY: 0 }}
           className='w-[80%] md:w-[40%] h-14 rounded-lg to-transparent absolute z-20 top-0 left-0'>
-          <CustomButtom message={popcard.message} />
+          <CustomButton message={popcard.message} />
         </motion.div>}
       </AnimatePresence>
 
@@ -67,6 +73,8 @@ const Report = () => {
       <nav className='z-10 fixed mt-[10%] right-4 md:top-6 md:right-8'>
         <motion.div
           onClick={() => setOpen(!isopen)}
+          role='button'
+          aria-label='Open menu'
           className="menuicon w-10 h-10 md:w-12 md:h-12 items-center justify-center flex cursor-pointer">
           <i className="ri-menu-fill text-3xl text-white opacity-90"></i>
         </motion.div>
@@ -112,7 +120,7 @@ const Report = () => {
               <h2 className='flex items-center justify-end text-lg font-bold ml-3 whitespace-nowrap'>Reports</h2>
             </div>
 
-            <Dropdown option={option} />
+            <Dropdown option={option} placeholder={sortOrder} onSelect={setSortOrder} />
 
             {/* Reports list */}
             <motion.div
@@ -128,7 +136,7 @@ const Report = () => {
                 <p className='text-center font-semibold opacity-60 mt-8'>No reports yet.</p>
               )}
 
-              {!loading && reports.map((report) => (
+              {!loading && sortedReports.map((report) => (
                 <motion.div
                   key={report._id}
                   layout

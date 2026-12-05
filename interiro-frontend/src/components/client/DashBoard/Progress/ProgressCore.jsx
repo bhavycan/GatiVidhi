@@ -2,7 +2,7 @@ import moment from 'moment';
 import { motion } from 'motion/react';
 import React from 'react'
 
-const ProfressCore = ({ completedCount, totalCount, lastUpdated }) => {
+const ProgressCore = ({ completedCount, totalCount, lastUpdated }) => {
   const lastUpdatedText = lastUpdated
     ? moment(lastUpdated).format('LL')
     : 'Not updated yet'
@@ -57,4 +57,4 @@ const ProfressCore = ({ completedCount, totalCount, lastUpdated }) => {
   )
 }
 
-export default ProfressCore
+export default ProgressCore

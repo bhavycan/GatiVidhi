@@ -1,12 +1,13 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useMemo } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import { createPortal } from 'react-dom'
 import Butterfly from '../../templates/Butterfly'
 import AdminNavbar from '../../templates/AdminNavbar'
 import axios from 'axios'
 import { API_BASE } from '../../config.js'
 import ImagePickerSheet from '../common/ImagePickerSheet'
+import { errorMessage } from '../../lib/http.js'
 
 // Wrapper that shows a Camera / Gallery picker sheet on click
 const PickerButton = ({ onChange, multiple = false, className, children }) => {
@@ -119,7 +120,9 @@ const AnimatedDropdown = ({ label, options, selected, onSelect, renderOption, re
 
 // Image upload slot with change/delete overlay
 const ImageSlot = ({ index, file, onFileChange, onRemove, isRequired }) => {
-  const preview = file ? URL.createObjectURL(file) : null
+  // One object URL per file, released when the file changes or the slot unmounts.
+  const preview = useMemo(() => (file ? URL.createObjectURL(file) : null), [file])
+  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview) }, [preview])
   const [hovered, setHovered] = useState(false)
   const [pickerOpen, setPickerOpen] = useState(false)
 
@@ -209,7 +212,6 @@ const ImageSlot = ({ index, file, onFileChange, onRemove, isRequired }) => {
 const AdminUpdate = () => {
   const parent = useRef(null)
   const formRef = useRef(null)
-  const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const [isopen, setOpen] = useState(false)
 
@@ -293,10 +295,8 @@ const AdminUpdate = () => {
           }
         }
       } catch (error) {
+        // 401 → redirected to /admin/login by the global axios interceptor
         console.error('Failed to fetch projects', error)
-        if (error.response?.status === 400 || error.response?.status === 401) {
-          navigate('/admin/login')
-        }
       }
     }
     fetchProjects()
@@ -328,7 +328,9 @@ const AdminUpdate = () => {
     try {
       const { data } = await axios.get(`${API_BASE}/worker/updates/${project._id}`, { withCredentials: true })
       setWorkerUpdates(data.updates || [])
-    } catch (_) {}
+    } catch {
+      setWorkerUpdates([])
+    }
   }
 
   // Initialise editable photo state for an update (lazy) — includes video URLs from worker
@@ -378,7 +380,7 @@ const AdminUpdate = () => {
     const newPreviews = [...current.newPreviews, URL.createObjectURL(file)]
     setEditedPhotos(prev => ({
       ...prev,
-      [wu._id]: { keepUrls: updatedUrls, newFiles, newPreviews },
+      [wu._id]: { ...current, keepUrls: updatedUrls, newFiles, newPreviews },
     }))
   }
 
@@ -404,7 +406,9 @@ const AdminUpdate = () => {
     try {
       await axios.post(`${API_BASE}/worker/use/${wu._id}`, {}, { withCredentials: true })
       setWorkerUpdates(prev => prev.map(u => u._id === wu._id ? { ...u, status: 'used' } : u))
-    } catch (_) {}
+    } catch {
+      // The form is already filled in; only the "used" badge is not updated.
+    }
   }
 
   const handleRetakeWorkerUpdate = async (wu) => {
@@ -488,10 +492,13 @@ const AdminUpdate = () => {
       setLastUpdated(null)
       setWorkerImageUrls([])
       setWorkerVideoUrls([])
-      showToast('update has been submitted')
+      setWorkerUpdates([])
+      setEditedPhotos({})
+      showToast('Update submitted — the client has been notified!')
+      fetchDueProjects()
     } catch (error) {
       console.error(error)
-      showToast('Something went wrong.')
+      showToast(errorMessage(error))
     } finally {
       setLoading(false)
     }
@@ -503,6 +510,8 @@ const AdminUpdate = () => {
       <nav className='z-10 fixed mt-[10%] right-4 md:top-6 md:right-8'>
         <motion.div
           onClick={() => setOpen(!isopen)}
+          role='button'
+          aria-label='Open menu'
           className="admin-menuicon w-10 h-10 md:w-12 md:h-12 items-center justify-center flex cursor-pointer">
           <i className="ri-menu-fill text-3xl text-white opacity-90"></i>
         </motion.div>

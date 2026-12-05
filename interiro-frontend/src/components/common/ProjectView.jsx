@@ -17,15 +17,18 @@ const ProjectView = () => {
 
   useEffect(() => {
     axios.get(`${API_BASE}/user/profile`, { withCredentials: true })
-      .then(({ data }) => {
-        setProject(data?.project);
-        if (data?.project?._id) {
-          return axios.get(`${API_BASE}/ar/project/${data.project._id}`, { withCredentials: true });
-        }
-      })
-      .then(res => { if (res) setArDesigns(res.data); })
+      .then(({ data }) => setProject(data?.project || null))
+      .catch(console.error);
+    axios.get(`${API_BASE}/ar/my`, { withCredentials: true })
+      .then(({ data }) => setArDesigns(Array.isArray(data) ? data : []))
       .catch(console.error);
   }, []);
+
+  // The project's main 3D model (uploaded with the project specs) is listed first.
+  const models = [
+    ...(project?.modelGlbUrl ? [{ _id: 'project-model', title: 'Full project 3D model', glbUrl: project.modelGlbUrl }] : []),
+    ...arDesigns,
+  ];
 
   return (
     <div ref={parent} className="w-screen min-h-screen relative overflow-hidden">
@@ -58,6 +61,8 @@ const ProjectView = () => {
             <nav className="z-10 fixed top-4 right-4 md:top-6 md:right-8">
               <motion.div
                 onClick={() => setOpen(!isopen)}
+                role='button'
+                aria-label='Open menu'
                 className="menuicon w-10 h-10 md:w-12 md:h-12 items-center justify-center flex cursor-pointer">
                 <i className="ri-menu-fill text-3xl text-white opacity-90"></i>
               </motion.div>
@@ -95,16 +100,16 @@ const ProjectView = () => {
               </div>
               {project?.designPdfUrl ? (
                 <>
-                  <div className="pdg-viewer w-full min-h-[60vh] mt-[2%]">
+                  <div className="pdf-viewer w-full mt-[2%]">
                     <PdfViewer pdfUrl={project.designPdfUrl} />
                   </div>
                   <a
                     href={project.designPdfUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="download-button w-full px-2 py-2 mt-[2%] bg-[#883bbc] rounded-lg flex items-center justify-center font-semibold text-white text-lg"
+                    className="download-button w-full px-2 py-2 mt-[2%] bg-[#883bbc] rounded-lg flex items-center justify-center gap-2 font-semibold text-white text-lg"
                   >
-                    Download
+                    <i className="ri-download-2-line"></i> Download PDF
                   </a>
                 </>
               ) : (
@@ -121,17 +126,17 @@ const ProjectView = () => {
                   <img className="w-full h-full object-cover" src="/images/hearts.png" alt="" />
                 </figure>
                 <h2 className="flex items-center justify-end text-lg font-bold ml-2 whitespace-nowrap">
-                  AR Designs
+                  3D &amp; AR Designs
                 </h2>
               </div>
 
-              {arDesigns.length === 0 ? (
+              {models.length === 0 ? (
                 <div className="w-full min-h-[12vh] rounded-lg bg-gradient-to-br from-[#F7D6F3] to-transparent flex items-center justify-center">
                   <p className="text-sm font-semibold opacity-50">No AR designs available yet.</p>
                 </div>
               ) : (
                 <div className="flex flex-col gap-3">
-                  {arDesigns.map(design => (
+                  {models.map(design => (
                     <motion.div
                       key={design._id}
                       initial={{ opacity: 0, y: 10 }}

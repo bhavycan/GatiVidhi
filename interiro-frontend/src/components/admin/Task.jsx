@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import Butterfly from '../../templates/Butterfly'
-import CustomButtom from '../../templates/CustomButtom'
+import CustomButton from '../../templates/CustomButton'
 import { usePopcard } from '../../context/PopCardContext'
 import AdminNavbar from '../../templates/AdminNavbar'
 import axios from 'axios'
@@ -395,6 +395,8 @@ const Task = () => {
       <nav className='z-10 fixed mt-[10%] right-4 md:top-6 md:right-8'>
         <motion.div
           onClick={() => setOpen(!isopen)}
+          role='button'
+          aria-label='Open menu'
           className="admin-menuicon w-10 h-10 md:w-12 md:h-12 items-center justify-center flex cursor-pointer">
           <i className="ri-menu-fill text-3xl text-white opacity-90"></i>
         </motion.div>
@@ -425,7 +427,7 @@ const Task = () => {
             className='w-[80%] md:w-[40%] h-[10%] rounded-lg absolute z-20 top-0 left-0'
           >
             <div className='flex items-center justify-center text-4xl'></div>
-            <CustomButtom message={popcard.message} />
+            <CustomButton message={popcard.message} />
           </motion.div>
         )}
       </AnimatePresence>

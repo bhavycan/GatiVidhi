@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'motion/react';
-import React, { useEffect, useState } from 'react'
-import CustomButtom from './CustomButtom';
+import { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom';
+import CustomButton from './CustomButton';
 
 const PRIORITY_STYLES = {
   high:   { badge: 'bg-red-100 text-red-600 border border-red-300',    label: 'High Priority' },
@@ -13,29 +14,27 @@ const formatDate = (date) => {
   return new Date(date).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })
 }
 
-const TickitInfo = ({ setTicketDetail, openTicketDetail, ticketData }) => {
+const TicketInfo = ({ setTicketDetail, openTicketDetail, ticketData }) => {
 
-    const [isreminder, setReminder] = useState(false)
-    const [reminderClick, setReminderClick] = useState(false)
+    const navigate = useNavigate()
     const [isTicketOpen, setTicketOpen] = useState(true);
     const [popMessage, setPopMessage] = useState('')
     const [popVisible, setPopVisible] = useState(false)
 
     const priorityStyle = PRIORITY_STYLES[ticketData.priorityLevel] || PRIORITY_STYLES.medium
 
-    useEffect(() => {
-        const date1 = new Date(ticketData.receivedDate);
-        const date2 = new Date();
-        const diffDays = (date2 - date1) / (1000 * 60 * 60 * 24);
-        if (diffDays > 2) setReminder(true);
-    }, [ticketData])
+    // Tickets older than 2 days without a resolution can be "reminded" from the support chat.
+    const isOverdue = (Date.now() - new Date(ticketData.receivedDate)) / (1000 * 60 * 60 * 24) > 2
 
-    useEffect(() => {
-        if (reminderClick) {
-            const timer = setTimeout(() => setReminderClick(false), 2000)
-            return () => clearTimeout(timer)
-        }
-    }, [reminderClick])
+    const openChatAboutTicket = () => {
+        setTicketDetail(false)
+        navigate('/user/support', {
+            state: {
+                ticket: { ticketId: ticketData._id, note: ticketData.note },
+                draft: isOverdue ? 'Hi, could you please share an update on this ticket?' : '',
+            },
+        })
+    }
 
     useEffect(() => {
         if (isTicketOpen && openTicketDetail) {
@@ -59,7 +58,7 @@ const TickitInfo = ({ setTicketDetail, openTicketDetail, ticketData }) => {
   return (
     <div className='w-screen h-screen fixed inset-0 z-10 overflow-hidden'>
 
-      {/* CustomButtom popcard */}
+      {/* CustomButton popcard */}
       <AnimatePresence>
         {popVisible && (
           <motion.div
@@ -70,7 +69,7 @@ const TickitInfo = ({ setTicketDetail, openTicketDetail, ticketData }) => {
             exit={{ opacity: 0, scaleY: 0 }}
             className='w-[80%] h-14 rounded-lg to-transparent absolute z-20 top-0 left-0'
           >
-            <CustomButtom message={popMessage} />
+            <CustomButton message={popMessage} />
           </motion.div>
         )}
       </AnimatePresence>
@@ -85,30 +84,6 @@ const TickitInfo = ({ setTicketDetail, openTicketDetail, ticketData }) => {
             transition={{ duration: 0.2, ease: "easeInOut" }}
             className='absolute inset-0 px-4 bg-gradient-to-tr from-[#F7D6F3] to-transparent flex justify-center items-end bg-opacity-90 backdrop-blur-xs'
           >
-
-            {/* Reminder sent animation */}
-            <AnimatePresence>
-              {reminderClick && (
-                <div className="absolute top-[20%] w-full flex items-center justify-center h-[20%]">
-                  <motion.div
-                    initial={{ scale: 0, opacity: 0 }}
-                    animate={{ scale: 1, opacity: 1 }}
-                    exit={{ scale: 1.2, opacity: 0 }}
-                    transition={{ duration: 0.5, ease: "easeInOut" }}
-                    className='w-[45vw] h-[45vw] backdrop-blur-md flex flex-col items-center justify-center rounded-full bg-white'
-                  >
-                    <motion.svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth=".6" stroke="currentColor" className="size-20 text-[#883bbc]">
-                      <motion.path
-                        initial={{ pathLength: 0, opacity: 0 }}
-                        whileInView={{ pathLength: 1, opacity: 1 }}
-                        transition={{ duration: 2, ease: "backInOut" }}
-                        strokeLinecap="round" strokeLinejoin="round" d="M14.857 17.082a23.848 23.848 0 0 0 5.454-1.31A8.967 8.967 0 0 1 18 9.75V9A6 6 0 0 0 6 9v.75a8.967 8.967 0 0 1-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 0 1-5.714 0m5.714 0a3 3 0 1 1-5.714 0M3.124 7.5A8.969 8.969 0 0 1 5.292 3m13.416 0a8.969 8.969 0 0 1 2.168 4.5" />
-                    </motion.svg>
-                    <motion.h1>Reminder Sent!</motion.h1>
-                  </motion.div>
-                </div>
-              )}
-            </AnimatePresence>
 
             <motion.div
               initial={{ y: 100 }}
@@ -146,20 +121,21 @@ const TickitInfo = ({ setTicketDetail, openTicketDetail, ticketData }) => {
                   <motion.div className='rounded-md bg-green-100 text-green-600 border border-green-300 px-2 py-3 w-full flex text-lg font-semibold justify-center items-center gap-2'>
                     <i className='ri-checkbox-circle-fill'></i> Resolved
                   </motion.div>
-                ) : isreminder ? (
-                  <motion.div
-                    whileTap={{ scale: 0.8 }}
-                    transition={{ duration: 0.2 }}
-                    layoutId='remind-button'
-                    onClick={() => { setReminderClick(true); setReminder(false) }}
-                    className='rounded-md text-white bg-[#883bbc] px-2 py-3 w-full flex text-lg font-semibold justify-center items-center gap-2 cursor-pointer'
-                  >
-                    <i className='ri-notification-3-line'></i> Remind
-                  </motion.div>
                 ) : (
-                  <motion.div className='rounded-md text-white bg-[#883bbc] px-2 py-3 w-full flex text-lg font-semibold justify-center items-center gap-2'>
-                    <i className='ri-time-line'></i> Active
-                  </motion.div>
+                  <div className='flex flex-col gap-2'>
+                    <div className='rounded-md text-[#883bbc] bg-white/60 border border-[#883bbc]/40 px-2 py-2 w-full flex text-base font-semibold justify-center items-center gap-2'>
+                      <i className='ri-time-line'></i> {isOverdue ? 'Waiting for more than 2 days' : 'Active — our team is on it'}
+                    </div>
+                    <motion.div
+                      whileTap={{ scale: 0.95 }}
+                      transition={{ duration: 0.2 }}
+                      onClick={openChatAboutTicket}
+                      className='rounded-md text-white bg-[#883bbc] px-2 py-3 w-full flex text-lg font-semibold justify-center items-center gap-2 cursor-pointer'
+                    >
+                      <i className={isOverdue ? 'ri-notification-3-line' : 'ri-chat-3-line'}></i>
+                      {isOverdue ? 'Remind the team' : 'Chat about this ticket'}
+                    </motion.div>
+                  </div>
                 )}
               </div>
             </motion.div>
@@ -172,4 +148,4 @@ const TickitInfo = ({ setTicketDetail, openTicketDetail, ticketData }) => {
   )
 }
 
-export default TickitInfo
+export default TicketInfo
