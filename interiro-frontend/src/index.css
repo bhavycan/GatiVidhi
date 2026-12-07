@@ -1,5 +1,13 @@
 @import "tailwindcss";
 
+/* Form fields have a wide built-in minimum width. Inside a flex row (icon + input + button)
+   that pushes the icons out of the box on narrow phones or with a large system font size. */
+@layer base {
+  input, select, textarea {
+    min-width: 0;
+  }
+}
+
 ::-webkit-scrollbar {
   width: 3px;
   display: none;

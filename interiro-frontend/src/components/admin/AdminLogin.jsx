@@ -7,6 +7,7 @@ import ForgotPassword from '../../templates/ForgotPassword'
 import { API_BASE } from '../../config.js'
 import { clearAdminMe } from '../../lib/adminMe.js'
 import { errorMessage } from '../../lib/http.js'
+import { rememberRole, useResumeSession } from '../../lib/session.js'
 import { BRAND, copyright } from '../../brand.js'
 
 const AdminLogin = () => {
@@ -17,6 +18,7 @@ const AdminLogin = () => {
   const [showForgot, setShowForgot] = useState(false)
   const [loading, setLoading] = useState(false)
   const navigate = useNavigate()
+  useResumeSession('admin')
 
   const handleSubmit = async (e) => {
     e.preventDefault()
@@ -30,6 +32,7 @@ const AdminLogin = () => {
         { withCredentials: true }
       )
       clearAdminMe()
+      rememberRole('admin')
       navigate('/admin/profile')
     } catch (err) {
       setError(errorMessage(err, 'Something went wrong'))

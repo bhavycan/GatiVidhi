@@ -146,7 +146,7 @@ const QuotationEditor = ({ projects, defaults, initial, onCancel, onSaved }) => 
                 <select aria-label='Unit' className={`${fieldBase} min-w-0 px-1.5`} value={item.unit} onChange={(e) => update(item.key, { unit: e.target.value })}>
                   {UNITS.map((u) => <option key={u}>{u}</option>)}
                 </select>
-                <input type='number' min='0' step='any' inputMode='decimal' aria-label='Rate' placeholder='Rate per unit (₹)' className={`${fieldBase} min-w-0`} value={item.rate} onChange={(e) => update(item.key, { rate: e.target.value })} />
+                <input type='number' min='0' step='any' inputMode='decimal' aria-label='Rate' placeholder='Rate ₹' className={`${fieldBase} min-w-0`} value={item.rate} onChange={(e) => update(item.key, { rate: e.target.value })} />
               </div>
               <p className='text-right text-xs font-bold text-[#883bbc] mt-1.5'>
                 <span className='opacity-50 font-semibold'>{item.quantity || 0} × {inr(item.rate)} = </span>{inr((Number(item.quantity) || 0) * (Number(item.rate) || 0))}

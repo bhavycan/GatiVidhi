@@ -6,6 +6,7 @@ import { AnimatePresence } from 'motion/react'
 import ForgotPassword from '../../templates/ForgotPassword'
 import { API_BASE } from '../../config.js'
 import { errorMessage } from '../../lib/http.js'
+import { rememberRole, useResumeSession } from '../../lib/session.js'
 import { BRAND, copyright, splitTwoTone } from '../../brand.js'
 
 const Login = () => {
@@ -16,6 +17,7 @@ const Login = () => {
   const [showForgot, setShowForgot] = useState(false)
   const [loading, setLoading] = useState(false)
   const navigate = useNavigate()
+  useResumeSession('user')
 
   const handleSubmit = async (e) => {
     e.preventDefault()
@@ -28,6 +30,7 @@ const Login = () => {
         { email: email.trim(), password },
         { withCredentials: true }
       )
+      rememberRole('user')
       navigate("/user/profile")
     } catch (err) {
       setError(errorMessage(err, 'Something went wrong'))
@@ -119,7 +122,7 @@ const Login = () => {
                 </div>
                 <input
                   onChange={(e) => setPassword(e.target.value)}
-                  type={showPassword ? 'text' : 'password'} value={password} name="password"
+                  type={showPassword ? 'text' : 'password'} value={password} name="password" placeholder='Password'
                   className='bg-white outline-none flex-1 h-full px-4 py-2 text-base font-semibold'
                 />
                 <button type='button' onClick={() => setShowPassword(p => !p)} className='w-12 bg-white h-full flex items-center justify-center shrink-0'>
