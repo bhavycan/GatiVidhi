@@ -8,6 +8,9 @@ const installmentSchema = new Schema({
   paidAt: { type: Date, default: null },
   notes: { type: String, default: '' },
   lastReminderAt: { type: Date, default: null },
+  // Assigned the first time the invoice / receipt is issued; never reused.
+  invoiceNumber: { type: String, default: null },
+  receiptNumber: { type: String, default: null },
 });
 
 const paymentSchema = new Schema({

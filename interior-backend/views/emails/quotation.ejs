@@ -1,0 +1,13 @@
+<%- ui.heading('Your quotation is ready') %>
+<p style="margin:0 0 14px;">Hi <%= user.name %>,</p>
+<p style="margin:0 0 14px;">We have prepared a detailed quotation for <strong><%= user.projectName %></strong>. It lists every item room by room, with quantities and rates.</p>
+<%- ui.amount(user.total) %>
+<p style="margin:4px 0 16px; color:#6b5f7a; font-size:13px;">Quotation total</p>
+<%- ui.details([
+  ['Quotation', user.number],
+  ['For', user.title],
+  ['Items', String(user.itemCount)],
+  ['Valid until', user.validUntil],
+]) %>
+<%- ui.button('Review quotation', brand.appLink('/user/quotations')) %>
+<p style="margin:0; color:#6b5f7a; font-size:14px;">In the app you can download the PDF, accept it, or tell us what you would like changed.</p>

@@ -5,6 +5,7 @@ import { AnimatePresence } from 'motion/react'
 import CustomButton from '../../templates/CustomButton'
 import ForgotPassword from '../../templates/ForgotPassword'
 import { API_BASE } from '../../config.js'
+import { clearAdminMe } from '../../lib/adminMe.js'
 import { errorMessage } from '../../lib/http.js'
 import { BRAND, copyright } from '../../brand.js'
 
@@ -28,6 +29,7 @@ const AdminLogin = () => {
         { email: email.trim(), password },
         { withCredentials: true }
       )
+      clearAdminMe()
       navigate('/admin/profile')
     } catch (err) {
       setError(errorMessage(err, 'Something went wrong'))

@@ -1,6 +1,8 @@
 const { commentModel } = require('../models/commentModel');
 const { userModel } = require('../models/userModel');
 const { projectModel } = require('../models/projectModel');
+const { notifyClient, notifyTeam } = require('../utils/notify');
+const { projectScope } = require('../utils/teamAccess');
 
 module.exports.createCommentController = async (req, res) => {
   const { note, priorityLevel } = req.body;
@@ -19,6 +21,13 @@ module.exports.createCommentController = async (req, res) => {
       projectId: project._id,
     });
 
+    notifyTeam(project._id, {
+      title: `New ${comment.priorityLevel} priority ticket · ${project.projectName}`,
+      body: `${user.name}: ${comment.note.slice(0, 140)}`,
+      url: '/admin/tickets',
+      tag: `ticket-${comment._id}`,
+    });
+
     console.log(`[TICKET CREATED] user: "${user.email}" | name: "${user.name}" | project: "${project.projectName}" | priority: "${priorityLevel || 'medium'}" | ticketId: ${comment._id}`);
 
     res.status(200).json(comment);
@@ -31,7 +40,7 @@ module.exports.createCommentController = async (req, res) => {
 module.exports.getAllCommentsController = async (req, res) => {
   try {
     const comments = await commentModel
-      .find()
+      .find(await projectScope(req.admin))
       .populate({
         path: 'projectId',
         select: 'projectName clientId',
@@ -52,10 +61,7 @@ module.exports.resolveCommentController = async (req, res) => {
   try {
     const comment = await commentModel.findByIdAndUpdate(id, { resolved: true }, { new: true });
     if (!comment) return res.status(404).send("Ticket not found");
-    await projectModel.updateOne(
-      { _id: comment.projectId },
-      { $push: { notifications: { type: 'ticket', message: 'Your support ticket has been resolved' } } }
-    );
+    await notifyClient(comment.projectId, 'ticket', 'Your support ticket has been resolved');
     res.status(200).json(comment);
   } catch (error) {
     console.error(error);

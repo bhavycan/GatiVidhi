@@ -8,6 +8,7 @@ import Dropdown from '../../templates/Dropdown'
 import { usePopcard } from '../../context/PopCardContext'
 import axios from 'axios'
 import { API_BASE } from '../../config.js'
+import { useAdminMe } from '../../lib/adminMe.js'
 
 const initialForm = { projectName: '', description: '', estimatedEndDate: '' }
 const STATUS_OPTIONS = ['ongoing', 'on-hold', 'completed', 'cancelled']
@@ -124,6 +125,7 @@ const AdminProject = () => {
   const navigate = useNavigate()
   const [isopen, setOpen] = useState(false)
   const { showPopcard, popcard } = usePopcard()
+  const { permissions } = useAdminMe()
 
   const [isFormOpen, setFormOpen] = useState(false)
   const [form, setForm] = useState(initialForm)
@@ -342,7 +344,8 @@ const AdminProject = () => {
             </div>
           </header>
 
-          {/* Create Project Form */}
+          {/* Create Project Form (owners and managers) */}
+          {permissions.manageClients && (
           <section className='w-full relative z-10 pb-10'>
             <h1 className='text-xl font-bold mt-[5%]'>Create Project :</h1>
 
@@ -423,6 +426,7 @@ const AdminProject = () => {
               )}
             </AnimatePresence>
           </section>
+          )}
 
           {/* Additional Information */}
           <section className='w-full relative z-10 pb-10'>
@@ -640,6 +644,7 @@ const AdminProject = () => {
                           >
                             <i className={`text-[#883bbc] text-sm ${editingId === project._id ? 'ri-close-line' : 'ri-edit-line'}`}></i>
                           </button>
+                          {permissions.manageClients && (
                           <button
                             onClick={() => setDeleteTarget(project)}
                             aria-label='Delete project'
@@ -647,6 +652,7 @@ const AdminProject = () => {
                           >
                             <i className='ri-delete-bin-line text-red-500 text-sm'></i>
                           </button>
+                          )}
                         </div>
                       </div>
 

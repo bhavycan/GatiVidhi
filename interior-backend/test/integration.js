@@ -80,7 +80,7 @@ const file = (buffer, type, name) => [new Blob([buffer], { type }), name];
   const uploadedUrls = [];
   const admin = createAgent(BASE);
   const client = createAgent(BASE);
-  let projectId, clientId;
+  let projectId, clientId, teamMemberId;
 
   try {
     server = await startServer({ PORT: String(PORT), MONGOURL: testDbUrl, TRUST_PROXY: '0' }, { timeoutMs: 90000 });
@@ -193,6 +193,30 @@ const file = (buffer, type, name) => [new Blob([buffer], { type }), name];
       check('password reset OTP email sent', otp.status === 200 && (await server.waitForLog('[EMAIL] "otp" sent')), JSON.stringify(otp.data));
     } else skip('payment + OTP emails', 'SMTP not configured');
 
+    section('Team, quotations & documents');
+    const invite = await admin.post('/admin/team', { name: 'Integration Designer', email: plusAddress('designer'), teamRole: 'designer' });
+    teamMemberId = invite.data?.member?._id;
+    check('team member invited', invite.status === 201, JSON.stringify(invite.data));
+    if (has.email) check('team invitation emailed', invite.data?.emailSent === true, JSON.stringify(invite.data));
+    const quote = await admin.post('/quotation', { projectId, title: 'Integration quotation', items: [{ room: 'Kitchen', description: 'Modular kitchen', quantity: 1, unit: 'set', rate: 150000 }] });
+    check('quotation drafted', quote.status === 201, JSON.stringify(quote.data));
+    const sent = await admin.post(`/quotation/${quote.data.quotation?._id}/send`, {});
+    check('quotation sent', sent.status === 200, JSON.stringify(sent.data));
+    if (has.email) check('quotation email sent', await server.waitForLog('[EMAIL] "quotation" sent'));
+    const pdfOk = async (url) => {
+      const res = await admin.raw(url);
+      return res.status === 200 && Buffer.from(await res.arrayBuffer()).subarray(0, 4).toString() === '%PDF';
+    };
+    check('quotation PDF renders', await pdfOk(`/quotation/${quote.data.quotation?._id}/pdf`));
+    const docPlan = await admin.get(`/payment/project/${projectId}`);
+    const docIns = docPlan.data?.plan?.installments?.[0];
+    if (docIns) check('invoice PDF renders', await pdfOk(`/payment/document/${docPlan.data.plan._id}/${docIns._id}`));
+    const pushCfg = (await admin.get('/push/config')).data;
+    if (env.VAPID_PUBLIC_KEY) check('web push configured', pushCfg.webPush === true, JSON.stringify(pushCfg));
+    else skip('web push', 'VAPID keys not configured');
+    if (teamMemberId) check('team member removed', (await admin.del(`/admin/team/${teamMemberId}`)).status === 200);
+    teamMemberId = null;
+
     section('Cleanup');
     check('project deleted (cascade)', (await admin.post('/project/delete', { id: projectId })).status === 200);
     projectId = null;
@@ -228,6 +252,7 @@ const file = (buffer, type, name) => [new Blob([buffer], { type }), name];
   } finally {
     // Best-effort cleanup if the run stopped half way
     if (projectId) await admin.post('/project/delete', { id: projectId }).catch(() => {});
+    if (teamMemberId) await admin.del(`/admin/team/${teamMemberId}`).catch(() => {});
     if (clientId) await admin.post('/user/delete', { id: clientId }).catch(() => {});
     if (mongoose.connection.readyState === 1 && (!env.INTEGRATION_MONGOURL || memoryServer)) {
       const testDb = mongoose.connection.db;

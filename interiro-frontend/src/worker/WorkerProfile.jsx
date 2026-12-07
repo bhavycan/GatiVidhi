@@ -3,7 +3,9 @@ import { AnimatePresence, motion } from 'motion/react'
 import { useNavigate } from 'react-router-dom'
 import axios from 'axios'
 import { API_BASE } from '../config.js'
+import { disablePushOnLogout } from '../lib/push.js'
 import moment from 'moment'
+import { PushSettings } from '../components/common/PushControls.jsx'
 
 const Field = ({ icon, label, value, editing, onChange, disabled = false }) => (
   <div className='w-full'>
@@ -32,6 +34,7 @@ const WorkerProfile = () => {
   const day = moment().format('dddd')
 
   const handleLogout = async () => {
+    await disablePushOnLogout('worker')
     try {
       await axios.post(`${API_BASE}/worker/logout`, {}, { withCredentials: true })
     } catch {
@@ -223,6 +226,11 @@ const WorkerProfile = () => {
                 </p>
               )}
             </div>
+          </div>
+
+          {/* Push notifications */}
+          <div className='w-full mb-6'>
+            <PushSettings role='worker' />
           </div>
 
           {/* Change Password Card */}

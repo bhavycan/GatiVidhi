@@ -10,6 +10,8 @@ const generatePassword = require("../utils/passwordGenerator");
 const { createOtpStore } = require("../utils/otpStore");
 const { signToken, setAuthCookie, clearAuthCookie, revokeToken } = require("../utils/authTokens");
 const { deleteProjectCascade } = require("../utils/projectCleanup");
+const { projectScope } = require('../utils/teamAccess');
+const { removeSubscriptionsOf } = require('../utils/push');
 
 const otpStore = createOtpStore();
 
@@ -84,6 +86,7 @@ module.exports.userDeleteController = async (req, res) => {
     if (project) await deleteProjectCascade(project);
 
     await userModel.deleteOne({ _id: id });
+    await removeSubscriptionsOf('user', id);
     console.log(`[CLIENT DELETE] Client ${user.name} (${id}) and all related data deleted`);
     res.status(200).send("Client and all related data deleted successfully");
   } catch (error) {
@@ -94,7 +97,10 @@ module.exports.userDeleteController = async (req, res) => {
 
 module.exports.userGetAllController = async (req, res) => {
   try {
-    const users = await userModel.find({}).select("-password").sort({ _id: -1 }).lean();
+    // Designers only see the clients of the projects they work on.
+    const scope = await projectScope(req.admin, '_id');
+    const filter = scope._id ? { _id: { $in: await projectModel.find(scope).distinct('clientId') } } : {};
+    const users = await userModel.find(filter).select("-password").sort({ _id: -1 }).lean();
     res.status(200).json({ users });
   } catch (error) {
     console.error(error);

@@ -13,6 +13,7 @@ const { paymentModel } = require('../models/paymentModel');
 const { arDesignModel } = require('../models/arDesignModel');
 const { chatMessageModel } = require('../models/chatMessageModel');
 const { directMessageModel } = require('../models/directMessageModel');
+const { quotationModel } = require('../models/quotationModel');
 const { deleteCloudinaryUrls } = require('./cloudinary');
 
 const deleteProjectCascade = async (project) => {
@@ -52,6 +53,7 @@ const deleteProjectCascade = async (project) => {
     arDesignModel.deleteMany({ projectId }),
     chatMessageModel.deleteMany({ projectId }),
     directMessageModel.deleteMany({ projectId }),
+    quotationModel.deleteMany({ projectId }),
     // Spending entries are kept as financial history (they store projectName).
     workerModel.updateMany(
       { assignedProjectId: projectId },

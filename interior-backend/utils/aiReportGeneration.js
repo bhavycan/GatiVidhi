@@ -8,6 +8,7 @@
 const { updateModel } = require('../models/updateModel');
 const { userModel } = require('../models/userModel');
 const { projectModel } = require('../models/projectModel');
+const { notifyClient } = require('./notify');
 const { reportModel } = require('../models/reportModel');
 const { generateReport } = require('../config/gemini');
 const isNewWeek = require('./checkNewWeek');
@@ -65,10 +66,7 @@ const createReport = async (projectId, { force = false } = {}) => {
 
 const publishReport = async (projectId, text) => {
   const report = await reportModel.create({ projectId, summary: text, PublishedDate: new Date() });
-  await projectModel.updateOne(
-    { _id: projectId },
-    { $push: { notifications: { type: 'report', message: 'A new project report has been published' } } }
-  );
+  await notifyClient(projectId, 'report', 'Your weekly project report is ready');
   return report;
 };
 

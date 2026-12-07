@@ -6,7 +6,9 @@ import axios from 'axios';
 import Dropdown from '../templates/Dropdown';
 import Butterfly from '../templates/Butterfly';
 import { API_BASE } from '../config.js'
+import { disablePushOnLogout } from '../lib/push.js'
 import ImagePickerSheet from '../components/common/ImagePickerSheet'
+import { PushPrompt } from '../components/common/PushControls.jsx'
 
 // Wrapper that shows a Camera / Gallery picker sheet on click
 const PickerButton = ({ onChange, multiple = false, className, children }) => {
@@ -27,6 +29,7 @@ const WorkerDashboard = () => {
   const navigate = useNavigate();
 
   const handleLogout = async () => {
+    await disablePushOnLogout('worker')
     try {
       await axios.post(`${API_BASE}/worker/logout`, {}, { withCredentials: true });
     } catch {
@@ -276,6 +279,9 @@ const WorkerDashboard = () => {
 
           {/* Scrollable content */}
           <section ref={parent} className='w-full flex-1 relative z-10 overflow-y-auto overflow-x-hidden pb-6'>
+            <div className='mt-[6%]'>
+              <PushPrompt role='worker' message='Get told right away when you are assigned to a project or a retake is needed.' />
+            </div>
 
             {/* Retake notifications */}
             <AnimatePresence>

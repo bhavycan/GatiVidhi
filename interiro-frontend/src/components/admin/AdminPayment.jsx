@@ -1,11 +1,12 @@
 import { useState, useEffect, useRef } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import axios from 'axios'
 import Butterfly from '../../templates/Butterfly'
 import AdminNavbar from '../../templates/AdminNavbar'
 import { API_BASE } from '../../config.js'
 import { errorMessage } from '../../lib/http.js'
+import DocumentViewer from '../common/DocumentViewer.jsx'
 
 // ── Toast (same pattern as AdminUpdate) ────────────────────────────────────
 import { createPortal } from 'react-dom'
@@ -126,7 +127,11 @@ const PaymentProgressBar = ({ plan }) => {
 const AdminPayment = () => {
   const parent = useRef(null)
   const navigate = useNavigate()
+  const location = useLocation()
   const [isopen, setOpen] = useState(false)
+  // Arriving from an accepted quotation: { projectId, totalAmount } pre-fills a new plan.
+  const prefillRef = useRef(location.state?.fromQuotation ? location.state : null)
+  const [doc, setDoc] = useState(null)
 
   const [projects, setProjects] = useState([])
   const [selectedProject, setSelectedProject] = useState(null)
@@ -166,7 +171,10 @@ const AdminPayment = () => {
     const load = async () => {
       try {
         const { data } = await axios.get(`${API_BASE}/project/all`, { withCredentials: true })
-        setProjects((data?.projects || []).filter(p => p.status === 'ongoing'))
+        const ongoing = (data?.projects || []).filter(p => p.status === 'ongoing')
+        setProjects(ongoing)
+        const wanted = prefillRef.current && ongoing.find(p => p._id === prefillRef.current.projectId)
+        if (wanted) setSelectedProject(wanted)
       } catch (err) {
         if (err.response?.status === 401) navigate('/admin/login')
       }
@@ -196,9 +204,19 @@ const AdminPayment = () => {
       try {
         const { data } = await axios.get(`${API_BASE}/payment/project/${selectedProject._id}`, { withCredentials: true })
         setExistingPlan(data.plan)
+        if (prefillRef.current?.projectId === selectedProject._id) showToast('This project already has a payment plan — edit its installments below')
       } catch (err) {
-        if (err.response?.status === 404) setExistingPlan(null)
+        if (err.response?.status === 404) {
+          setExistingPlan(null)
+          const prefill = prefillRef.current
+          if (prefill && prefill.projectId === selectedProject._id) {
+            setTotalAmount(String(Math.round(prefill.totalAmount)))
+            setShowForm(true)
+            showToast('Total filled in from the accepted quotation')
+          }
+        }
       } finally {
+        if (prefillRef.current?.projectId === selectedProject._id) prefillRef.current = null
         setPlanLoading(false)
       }
     }
@@ -362,6 +380,9 @@ const AdminPayment = () => {
 
   return (
     <div className='w-screen h-screen relative overflow-hidden'>
+      <AnimatePresence>
+        {doc && <DocumentViewer key={doc.url} url={doc.url} title={doc.title} filename={doc.filename} onClose={() => setDoc(null)} />}
+      </AnimatePresence>
 
       <nav className='z-10 fixed mt-[10%] right-4 md:top-6 md:right-8'>
         <motion.div
@@ -578,6 +599,19 @@ const AdminPayment = () => {
                                     Paid
                                   </span>
                                 )}
+                                <motion.button
+                                  whileTap={{ scale: 0.93 }}
+                                  onClick={() => setDoc({
+                                    url: `${API_BASE}/payment/document/${existingPlan._id}/${ins._id}`,
+                                    title: `${ins.status === 'paid' ? 'Receipt' : 'Invoice'} · installment ${i + 1}`,
+                                    filename: `${ins.status === 'paid' ? 'Receipt' : 'Invoice'}-${selectedProject?.projectName || 'project'}-${i + 1}.pdf`,
+                                  })}
+                                  title={ins.status === 'paid' ? 'Payment receipt (PDF)' : 'Invoice (PDF)'}
+                                  aria-label={ins.status === 'paid' ? 'Payment receipt' : 'Invoice'}
+                                  className='p-1.5 rounded-full border border-[#883bbc]/30 bg-white/40 text-[#883bbc]'
+                                >
+                                  <i className={`${ins.status === 'paid' ? 'ri-receipt-line' : 'ri-file-text-line'} text-sm`}></i>
+                                </motion.button>
                               </div>
                             </div>
                           )}

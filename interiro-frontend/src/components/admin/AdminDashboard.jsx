@@ -7,6 +7,8 @@ import { AnimatePresence, motion } from 'motion/react';
 import axios from 'axios';
 import { useNavigate } from 'react-router-dom';
 import { API_BASE } from '../../config.js'
+import { useAdminMe } from '../../lib/adminMe.js'
+import { PushPrompt } from '../common/PushControls.jsx'
 
 const AdminDashboard = () => {
     const date = moment().format('LL');
@@ -22,14 +24,11 @@ const AdminDashboard = () => {
     const [notifOpen, setNotifOpen] = useState(false)
     const [stats, setStats] = useState(null)
     const [paymentPlans, setPaymentPlans] = useState([])
-    const [adminName, setAdminName] = useState('')
+    const { admin, permissions, ready } = useAdminMe({ refresh: true })
+    const adminName = ready ? admin?.name?.split(' ')[0] || 'there' : ''
 
     useEffect(() => {
         const fetchData = async () => {
-            axios.get(`${API_BASE}/admin/profile-info`, { withCredentials: true })
-                .then(({ data }) => setAdminName(data?.admin?.name?.split(' ')[0] || 'Admin'))
-                .catch(() => setAdminName('Admin'))
-
             try {
                 const { data: projectData } = await axios.get(`${API_BASE}/project/all`, { withCredentials: true })
                 const projects = projectData?.projects || []
@@ -59,7 +58,8 @@ const AdminDashboard = () => {
                 const { data: payData } = await axios.get(`${API_BASE}/payment/all`, { withCredentials: true })
                 setPaymentPlans(payData?.plans || [])
             } catch (error) {
-                console.error('Failed to fetch payment plans', error)
+                // Designers have no access to finance data (403): the section simply stays hidden.
+                if (error.response?.status !== 403) console.error('Failed to fetch payment plans', error)
             }
         }
         fetchData()
@@ -131,12 +131,20 @@ const AdminDashboard = () => {
                 </div>
               </div>
               <div className="create flex items-center justify-center">
-                <button onClick={() => navigate('/admin/client')} className='w-10 h-10 md:w-12 md:h-12 bg-[#883bbc] rounded-full flex items-center justify-center'>
+                <button
+                  onClick={() => navigate(permissions.manageClients ? '/admin/client' : '/admin/quotations')}
+                  aria-label={permissions.manageClients ? 'Add a client' : 'New quotation'}
+                  className='w-10 h-10 md:w-12 md:h-12 bg-[#883bbc] rounded-full flex items-center justify-center'
+                >
                   <i className="ri-add-line text-2xl text-white opacity-90"></i>
                 </button>
               </div>
             </div>
           </header>
+
+          <div className='mt-[4%]'>
+            <PushPrompt role='admin' message='Hear about client messages, tickets, approvals, quotation replies and site photos right away.' />
+          </div>
 
           <section className='completion-data w-full mt-[5%]'>
             <h4 className='text-lg font-bold'>Completion Status:</h4>

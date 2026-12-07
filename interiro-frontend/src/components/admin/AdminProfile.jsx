@@ -4,6 +4,8 @@ import { useNavigate } from 'react-router-dom'
 import axios from 'axios'
 import AdminNavbar from '../../templates/AdminNavbar'
 import { API_BASE } from '../../config.js'
+import { PushSettings } from '../common/PushControls.jsx'
+import { ROLE_LABELS } from '../../lib/adminMe.js'
 
 const Field = ({ icon, label, value, editing, name, onChange, disabled = false }) => (
   <div className='w-full'>
@@ -162,7 +164,7 @@ const AdminProfile = () => {
                 <div>
                   <p className='font-bold text-base leading-tight'>{admin.name || '—'}</p>
                   <p className='text-xs text-white opacity-70 font-medium'>{admin.email}</p>
-                  <span className='text-xs bg-[#883bbc] text-white px-2 py-0.5 rounded-full font-semibold mt-0.5 inline-block'>Admin</span>
+                  <span className='text-xs bg-[#883bbc] text-white px-2 py-0.5 rounded-full font-semibold mt-0.5 inline-block'>{ROLE_LABELS[admin.teamRole] || 'Team'}</span>
                 </div>
               </div>
             </div>
@@ -201,6 +203,11 @@ const AdminProfile = () => {
                 </p>
               )}
             </div>
+          </div>
+
+          {/* Push notifications */}
+          <div className='w-full mb-6'>
+            <PushSettings role='admin' />
           </div>
 
           {/* Change Password Card */}

@@ -2,6 +2,9 @@ const express = require('express');
 const route = express.Router();
 const upload = require('../config/multer');
 const adminAuthentification = require('../middlewares/adminAuthentification');
+const { approvalModel } = require('../models/approvalModel');
+const { requireProjectAccess, fromRequest, fromDocument } = require('../utils/teamAccess');
+const approvalProject = requireProjectAccess(fromDocument(approvalModel, 'params', 'id'));
 const userAuthentification = require('../middlewares/userAuthentification');
 const {
   createApprovalController,
@@ -23,16 +26,16 @@ route.get('/', (req, res) => {
 route.get('/all', adminAuthentification, getAllApprovalsController);
 
 // Admin: create a new approval request
-route.post('/create', adminAuthentification, upload.array('images', 10), createApprovalController);
+route.post('/create', adminAuthentification, upload.array('images', 10), requireProjectAccess(fromRequest('body', 'projectId')), createApprovalController);
 
 // Admin: get all approvals for a project
-route.get('/by-project/:projectId', adminAuthentification, getApprovalsByProjectController);
+route.get('/by-project/:projectId', adminAuthentification, requireProjectAccess(fromRequest('params', 'projectId')), getApprovalsByProjectController);
 
 // Admin: send reminder email to client for a pending approval
-route.post('/remind/:id', adminAuthentification, sendApprovalReminderController);
+route.post('/remind/:id', adminAuthentification, approvalProject, sendApprovalReminderController);
 
 // Admin: edit a rejected approval and resubmit (resets status to pending)
-route.put('/edit/:id', adminAuthentification, upload.array('images', 10), editApprovalController);
+route.put('/edit/:id', adminAuthentification, approvalProject, upload.array('images', 10), editApprovalController);
 
 // Client: get all approvals for their project
 route.get('/my', userAuthentification, getApprovalsForClientController);

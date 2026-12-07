@@ -1,6 +1,8 @@
 const { taskListModel } = require('../models/taskListModel');
 const { projectModel } = require('../models/projectModel');
 const { userModel } = require('../models/userModel');
+const { notifyClient } = require('../utils/notify');
+const { projectScope } = require('../utils/teamAccess');
 
 const VALID_STATUSES = ['not started', 'ongoing', 'completed'];
 
@@ -8,7 +10,7 @@ const VALID_STATUSES = ['not started', 'ongoing', 'completed'];
 module.exports.taskGetAllController = async (req, res) => {
   try {
     const taskLists = await taskListModel
-      .find({})
+      .find(await projectScope(req.admin))
       .populate('projectId', 'projectName')
       .lean();
     return res.status(200).json({ taskLists });
@@ -118,17 +120,7 @@ module.exports.taskUpdateController = async (req, res) => {
       .filter(t => t.status === 'completed' && previous.get(t.name)?.status !== 'completed')
       .map(t => t.name);
     if (newlyCompleted.length) {
-      await projectModel.updateOne(
-        { _id: projectId },
-        {
-          $push: {
-            notifications: {
-              type: 'task',
-              message: `Task(s) marked as completed: ${newlyCompleted.join(', ')}`,
-            },
-          },
-        }
-      );
+      await notifyClient(projectId, 'task', `Completed: ${newlyCompleted.join(', ')}`);
     }
 
     res.status(200).json(taskList);
@@ -143,7 +135,7 @@ module.exports.taskStaleController = async (req, res) => {
   try {
     const threeDaysAgo = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000);
     const staleLists = await taskListModel
-      .find({ lastUpdated: { $lt: threeDaysAgo } })
+      .find({ lastUpdated: { $lt: threeDaysAgo }, ...(await projectScope(req.admin)) })
       .populate('projectId', 'projectName')
       .lean();
 

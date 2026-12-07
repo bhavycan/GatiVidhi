@@ -8,7 +8,8 @@
 //   default namespace  → AI chatbot for a logged-in client ("question" → "answer")
 //   /dm namespace      → direct client ⇄ admin messaging
 //       dm:message  → full message, sent to room:<clientId> (the client + admins viewing that chat)
-//       dm:notify   → lightweight summary, sent to admin-broadcast (conversation list / unread badge)
+//       dm:notify   → lightweight summary for the conversation list / unread badge, sent to
+//                     admin-broadcast (owners + managers) and team:<projectId> (designers on that project)
 const mongoose = require('mongoose');
 const { projectModel } = require('../models/projectModel');
 const { userModel } = require('../models/userModel');
@@ -16,6 +17,9 @@ const { chatMessageModel } = require('../models/chatMessageModel');
 const { directMessageModel } = require('../models/directMessageModel');
 const { generateReply } = require('./gemini');
 const { ROLES, AuthError, verifyRoleToken, parseCookieHeader } = require('../utils/authTokens');
+const { hasAllProjects, accessibleProjectIds, canAccessProject } = require('../utils/teamAccess');
+const { notifyClient, notifyTeam } = require('../utils/notify');
+const brand = require('./brand');
 
 const MAX_TEXT_LENGTH = 4000;
 const MAX_IMAGES = 5;
@@ -29,6 +33,7 @@ const authenticate = (pickRole) => async (socket, next) => {
     const payload = await verifyRoleToken(role, cookies[ROLES[role].cookie]);
     socket.data.role = role;
     socket.data.email = payload.email;
+    if (role === 'admin') socket.data.admin = payload;
 
     if (role === 'user') {
       const user = await userModel.findOne({ email: payload.email }).select('_id name').lean();
@@ -99,17 +104,38 @@ const connectSocket = (io) => {
   const dm = io.of('/dm');
   dm.use(authenticate((socket) => (socket.handshake.auth?.role === 'admin' ? 'admin' : 'user')));
 
+  // An admin may only talk in conversations of projects they work on (designers) or any (owners/managers).
+  const adminCanUseConversation = async (admin, clientId) => {
+    if (hasAllProjects(admin)) return true;
+    const project = await projectModel.findOne({ clientId }).select('_id').lean();
+    return Boolean(project) && canAccessProject(admin, project._id);
+  };
+
   dm.on('connection', (socket) => {
-    const { role, clientId } = socket.data;
+    const { role, clientId, admin } = socket.data;
     const senderRole = role === 'admin' ? 'admin' : 'client';
 
+    // Rooms are joined without awaiting so the listeners below are attached synchronously
+    // (a message sent right after connecting must not be lost).
     if (role === 'user') socket.join(`room:${clientId}`);
-    if (role === 'admin') socket.join('admin-broadcast');
+    if (role === 'admin') {
+      if (hasAllProjects(admin)) socket.join('admin-broadcast');
+      else {
+        accessibleProjectIds(admin)
+          .then((ids) => ids.forEach((id) => socket.join(`team:${id}`)))
+          .catch((error) => console.error('[DM] Could not load team projects:', error));
+      }
+    }
 
-    // Only admins may open (join) another client's conversation.
-    socket.on('dm:join', (targetClientId) => {
+    // Only admins may open (join) a client's conversation, and only for their projects.
+    socket.on('dm:join', async (targetClientId) => {
       if (role !== 'admin' || !mongoose.isValidObjectId(targetClientId)) return;
-      socket.join(`room:${targetClientId}`);
+      try {
+        if (await adminCanUseConversation(admin, targetClientId)) socket.join(`room:${targetClientId}`);
+        else socket.emit('dm:error', 'You are not on the team for this project.');
+      } catch (error) {
+        console.error('[DM JOIN]', error);
+      }
     });
 
     socket.on('dm:send', async ({ targetClientId, text, updateRef, approvalRef, ticketRef, images } = {}) => {
@@ -123,6 +149,9 @@ const connectSocket = (io) => {
       if (!mongoose.isValidObjectId(cid)) return socket.emit('dm:error', 'Invalid conversation.');
 
       try {
+        if (role === 'admin' && !(await adminCanUseConversation(admin, cid))) {
+          return socket.emit('dm:error', 'You are not on the team for this project.');
+        }
         const project = await projectModel.findOne({ clientId: cid }).select('_id projectName').lean();
         if (!project) return socket.emit('dm:error', 'No project found. Message not saved.');
 
@@ -136,16 +165,32 @@ const connectSocket = (io) => {
         dm.to(`room:${cid}`).emit('dm:message', msg);
 
         const client = await userModel.findById(cid).select('name email').lean();
-        dm.to('admin-broadcast').emit('dm:notify', {
+        const preview = msg.text || (cleanImages.length ? '📷 Photo' : '');
+        dm.to('admin-broadcast').to(`team:${project._id}`).emit('dm:notify', {
           clientId: msg.clientId,
           clientName: client?.name || 'Client',
           clientEmail: client?.email || '',
           projectId: project._id,
           projectName: project.projectName,
-          lastText: msg.text || (cleanImages.length ? '📷 Photo' : ''),
+          lastText: preview,
           lastRole: msg.senderRole,
           lastAt: msg.createdAt,
         });
+
+        // Push only to the side that is not looking at the conversation right now.
+        const present = await dm.in(`room:${cid}`).fetchSockets();
+        const pushBody = preview.length > 140 ? `${preview.slice(0, 140)}…` : preview;
+        if (senderRole === 'client' && !present.some((s) => s.data.role === 'admin')) {
+          notifyTeam(project._id, {
+            title: `${client?.name || 'Client'} · ${project.projectName}`,
+            body: pushBody,
+            url: '/admin/chat',
+            tag: `dm-${cid}`,
+          });
+        }
+        if (senderRole === 'admin' && !present.some((s) => s.data.role === 'user')) {
+          notifyClient(project._id, 'message', pushBody, { inApp: false, title: `Message from ${brand.companyName}` });
+        }
       } catch (err) {
         console.error('[DM ERROR]', err);
         socket.emit('dm:error', 'Failed to send message.');

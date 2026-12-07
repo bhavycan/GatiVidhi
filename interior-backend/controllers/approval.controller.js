@@ -5,6 +5,8 @@ const { userModel } = require('../models/userModel');
 const { uploadMediaFiles } = require('../utils/cloudinary');
 const sendEmail = require('../utils/emailNotification');
 const brand = require('../config/brand');
+const { notifyClient, notifyTeam } = require('../utils/notify');
+const { projectScope } = require('../utils/teamAccess');
 
 // POST /approval/create
 module.exports.createApprovalController = async (req, res) => {
@@ -30,18 +32,7 @@ module.exports.createApprovalController = async (req, res) => {
       note: note || '',
     });
 
-    // Push in-app notification to the project's client
-    await projectModel.updateOne(
-      { _id: projectId },
-      {
-        $push: {
-          notifications: {
-            type: 'approval',
-            message: `Approval required: ${title}`,
-          },
-        },
-      }
-    );
+    await notifyClient(projectId, 'approval', `Approval required: ${title}`);
 
     console.log(`[APPROVAL CREATED] project: "${project.projectName}" | title: "${title}" | priority: "${priority}" | id: ${approval._id}`);
 
@@ -189,10 +180,7 @@ module.exports.editApprovalController = async (req, res) => {
     approval.adminSeen = false;
     await approval.save();
 
-    await projectModel.updateOne(
-      { _id: approval.projectId },
-      { $push: { notifications: { type: 'approval', message: `Approval updated and needs your review: ${title}` } } }
-    );
+    await notifyClient(approval.projectId, 'approval', `Approval updated and needs your review: ${title}`);
 
     console.log(`[APPROVAL EDITED] approval: ${approval._id} | new status: pending`);
 
@@ -246,6 +234,12 @@ const respondToApproval = (status) => async (req, res) => {
     await approval.save();
 
     console.log(`[APPROVAL ${status.toUpperCase()}] approval: ${approval._id}`);
+    notifyTeam(approval.projectId, {
+      title: `Approval ${status} · ${approval.projectName}`,
+      body: `"${approval.title}" was ${status} by the client${approval.clientNote ? `: ${approval.clientNote.slice(0, 120)}` : ''}`,
+      url: '/admin/approval',
+      tag: `approval-${approval._id}`,
+    });
     return res.status(200).json({ approval });
   } catch (error) {
     console.error(`[APPROVAL ${status.toUpperCase()} ERROR]`, error);
@@ -262,7 +256,7 @@ module.exports.rejectApprovalController = respondToApproval('rejected');
 // GET /approval/all — admin gets all approvals across all projects
 module.exports.getAllApprovalsController = async (req, res) => {
   try {
-    const approvals = await approvalModel.find({}).sort({ createdAt: -1 }).lean();
+    const approvals = await approvalModel.find(await projectScope(req.admin)).sort({ createdAt: -1 }).lean();
     return res.status(200).json({ approvals });
   } catch (error) {
     console.error('[APPROVAL GET ALL ERROR]', error);
@@ -274,7 +268,7 @@ module.exports.getAllApprovalsController = async (req, res) => {
 module.exports.markAdminSeenController = async (req, res) => {
   try {
     await approvalModel.updateMany(
-      { status: { $in: ['approved', 'rejected'] }, adminSeen: false },
+      { status: { $in: ['approved', 'rejected'] }, adminSeen: false, ...(await projectScope(req.admin)) },
       { $set: { adminSeen: true } }
     );
     return res.status(200).json({ message: 'Marked as seen' });

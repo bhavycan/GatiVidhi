@@ -7,6 +7,7 @@ import Butterfly from '../../templates/Butterfly'
 import Navbar from '../../templates/Navbar'
 import { API_BASE } from '../../config.js'
 import { BRAND } from '../../brand.js'
+import DocumentViewer from '../common/DocumentViewer.jsx'
 
 const inr = (amount) => `₹${Number(amount || 0).toLocaleString('en-IN')}`
 
@@ -33,6 +34,7 @@ const ClientPayments = () => {
   const [plan, setPlan] = useState(null)
   const [projectName, setProjectName] = useState('')
   const [failed, setFailed] = useState(false)
+  const [doc, setDoc] = useState(null)
 
   useEffect(() => {
     axios.get(`${API_BASE}/payment/my`)
@@ -64,6 +66,10 @@ const ClientPayments = () => {
 
       <AnimatePresence mode='wait'>
         {isopen && <Navbar value={{ isopen, setOpen }} />}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {doc && <DocumentViewer key={doc.url} url={doc.url} title={doc.title} filename={doc.filename} onClose={() => setDoc(null)} />}
       </AnimatePresence>
 
       <section className='overflow-hidden -z-10'>
@@ -188,6 +194,19 @@ const ClientPayments = () => {
                           </span>
                         </div>
                         {ins.notes && <p className='text-xs font-semibold opacity-60 mt-2 pl-12'>{ins.notes}</p>}
+                        <div className='pl-12 mt-2'>
+                          <button
+                            onClick={() => setDoc({
+                              url: `${API_BASE}/payment/my/document/${ins._id}`,
+                              title: `${ins.status === 'paid' ? 'Receipt' : 'Invoice'} · installment ${i + 1}`,
+                              filename: `${ins.status === 'paid' ? 'Receipt' : 'Invoice'}-${i + 1}.pdf`,
+                            })}
+                            className='text-xs font-bold text-[#883bbc] flex items-center gap-1'
+                          >
+                            <i className={ins.status === 'paid' ? 'ri-receipt-line' : 'ri-file-text-line'}></i>
+                            {ins.status === 'paid' ? 'View receipt' : 'View invoice'}
+                          </button>
+                        </div>
                       </motion.div>
                     )
                   })}

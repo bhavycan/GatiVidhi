@@ -10,6 +10,7 @@ const sendEmail = require("../utils/emailNotification");
 const brand = require("../config/brand");
 const { uploadRawFile, deleteCloudinaryUrls } = require("../utils/cloudinary");
 const { deleteProjectCascade } = require("../utils/projectCleanup");
+const { projectScope } = require('../utils/teamAccess');
 
 const PROJECT_STATUSES = ['ongoing', 'on-hold', 'completed', 'cancelled'];
 
@@ -124,7 +125,12 @@ module.exports.projectUpdateController = async (req, res) => {
 
 module.exports.projectGetAllController = async (req, res) => {
   try {
-    const projects = await projectModel.find({}).populate('clientId', 'name email phone').sort({ startDate: -1 }).lean();
+    const projects = await projectModel
+      .find(await projectScope(req.admin, '_id'))
+      .populate('clientId', 'name email phone')
+      .populate('team', 'name teamRole')
+      .sort({ startDate: -1 })
+      .lean();
     res.status(200).json({ projects });
   } catch (error) {
     console.error(error);

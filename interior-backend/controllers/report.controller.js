@@ -1,6 +1,7 @@
 const { reportModel } = require('../models/reportModel');
 const { projectModel } = require('../models/projectModel');
 const { userModel } = require('../models/userModel');
+const { projectScope } = require('../utils/teamAccess');
 const { createReport, publishReport, emailReport, SKIP_MESSAGES } = require('../utils/aiReportGeneration');
 
 // GET /report/all — client: reports for their own project, newest first
@@ -24,7 +25,7 @@ module.exports.reportGetAllController = async (req, res) => {
 module.exports.reportGetAllAdminController = async (req, res) => {
   try {
     const reports = await reportModel
-      .find({})
+      .find(await projectScope(req.admin))
       .populate('projectId', 'projectName')
       .sort({ PublishedDate: -1 })
       .lean();

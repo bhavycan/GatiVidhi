@@ -31,6 +31,8 @@ const workerRoute = require('./routes/workerRoute');
 const approvalRoute = require('./routes/approvalRoute');
 const paymentRoute = require('./routes/paymentRoute');
 const arRoute = require('./routes/arRoute');
+const pushRoute = require('./routes/pushRoute');
+const quotationRoute = require('./routes/quotationRoute');
 
 const app = express();
 const server = http.createServer(app);
@@ -87,6 +89,8 @@ app.use('/worker', workerRoute);
 app.use('/approval', approvalRoute);
 app.use('/payment', paymentRoute);
 app.use('/ar', arRoute);
+app.use('/push', pushRoute);
+app.use('/quotation', quotationRoute);
 
 app.use((req, res) => res.status(404).send('Not found'));
 

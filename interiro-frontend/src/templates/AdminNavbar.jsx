@@ -4,33 +4,39 @@ import { useNavigate } from "react-router-dom";
 import axios from "axios";
 import { API_BASE } from '../config.js'
 import { useAdminMsg } from '../context/AdminMsgContext.jsx'
+import { useAdminMe, clearAdminMe, ROLE_LABELS } from '../lib/adminMe.js'
+import { disablePushOnLogout } from '../lib/push.js'
 
 const AdminNavbar = ({ value }) => {
   const { setOpen } = value;
   const navigate = useNavigate();
   const { count: msgCount } = useAdminMsg()
+  const { admin, permissions } = useAdminMe()
 
   const menuItems = [
     { label: "Dashboard",  icon: "ri-dashboard-line",       path: "/admin/profile" },
     { label: "My Profile", icon: "ri-user-settings-line",   path: "/admin/account" },
   ];
 
+  // `needs` = the permission a role must have to see the screen (see lib/adminMe.js).
   const actionItems = [
     { label: "Updates",  icon: "ri-refresh-line",         path: "/admin/updates" },
     { label: "Task",     icon: "ri-task-line",            path: "/admin/task" },
     { label: "Chat",     icon: "ri-chat-3-line",          path: "/admin/chat" },
     { label: "Tickets",  icon: "ri-ticket-2-line",        path: "/admin/tickets" },
     { label: "Reports",  icon: "ri-file-chart-line",      path: "/admin/report" },
-    { label: "Client",   icon: "ri-user-add-line",        path: "/admin/client" },
+    { label: "Quotations", icon: "ri-file-list-3-line",   path: "/admin/quotations" },
+    { label: "Client",   icon: "ri-user-add-line",        path: "/admin/client", needs: "manageClients" },
     { label: "Project",  icon: "ri-folder-add-line",      path: "/admin/project" },
     { label: "Notes",    icon: "ri-sticky-note-line",     path: "/admin/notes" },
     { label: "Templates", icon: "ri-layout-3-line",        path: "/admin/templates" },
     { label: "Material",  icon: "ri-hammer-line",           path: "/admin/material" },
-    { label: "Workers",   icon: "ri-user-settings-line",    path: "/admin/worker" },
+    { label: "Workers",   icon: "ri-user-settings-line",    path: "/admin/worker", needs: "manageWorkers" },
     { label: "Approvals", icon: "ri-checkbox-circle-line",  path: "/admin/approval" },
-    { label: "Payments",  icon: "ri-money-rupee-circle-line", path: "/admin/payments" },
+    { label: "Payments",  icon: "ri-money-rupee-circle-line", path: "/admin/payments", needs: "finance" },
     { label: "AR Designs", icon: "ri-box-3-line", path: "/admin/ar" },
-  ];
+    { label: "Team",      icon: "ri-team-line",             path: "/admin/team", needs: "allProjects" },
+  ].filter((item) => !item.needs || permissions[item.needs]);
 
   const handleNav = (path) => {
     if (!path) return;
@@ -39,6 +45,8 @@ const AdminNavbar = ({ value }) => {
   };
 
   const handleLogout = async () => {
+    await disablePushOnLogout('admin');
+    clearAdminMe();
     try {
       await axios.post(`${API_BASE}/admin/logout`, {}, { withCredentials: true });
     } catch {
@@ -82,6 +90,14 @@ const AdminNavbar = ({ value }) => {
         <div className="menu-title w-full text-4xl font-semibold text-white pb-2 border-b-2 px-3 pt-4 shrink-0">
           <h1>Admin</h1>
           <h1 className="bg-white/50 w-fit text-black px-1">Panel</h1>
+          {admin && (
+            <p className="text-sm font-semibold mt-2 flex items-center gap-2 flex-wrap">
+              <span className="truncate max-w-[70%]">{admin.name}</span>
+              <span className="text-[10px] uppercase tracking-wide font-bold bg-white/80 text-[#883bbc] px-2 py-0.5 rounded-full">
+                {ROLE_LABELS[admin.teamRole] || 'Team'}
+              </span>
+            </p>
+          )}
         </div>
 
         {/* Main nav */}

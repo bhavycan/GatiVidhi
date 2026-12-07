@@ -1,6 +1,8 @@
 const express = require("express");
 const { adminLogInController, adminLogOutController, adminNotificationsController, markNotificationsSeenController, adminProfileInfoController, updateAdminSelfController, sendAdminOtpController, verifyAdminOtpChangePasswordController, adminForgotPasswordSendOtpController, adminForgotPasswordResetController, dashboardStatsController } = require("../controllers/admin.controller");
 const adminAuthentification = require("../middlewares/adminAuthentification");
+const { listTeamController, inviteMemberController, updateMemberController, resendCredentialsController, removeMemberController } = require("../controllers/team.controller");
+const { requireCapability } = require("../utils/teamAccess");
 const route = express.Router();
 
 route.get('/',(req,res)=>{
@@ -19,6 +21,13 @@ route.get('/profile-info', adminAuthentification, adminProfileInfoController)
 route.post('/update-self', adminAuthentification, updateAdminSelfController)
 route.post('/send-otp', adminAuthentification, sendAdminOtpController)
 route.post('/verify-change-password', adminAuthentification, verifyAdminOtpChangePasswordController)
+
+// Team accounts: managers can see the team, only owners change it.
+route.get('/team', adminAuthentification, requireCapability('allProjects'), listTeamController)
+route.post('/team', adminAuthentification, requireCapability('manageTeam'), inviteMemberController)
+route.patch('/team/:id', adminAuthentification, requireCapability('manageTeam'), updateMemberController)
+route.post('/team/:id/reset-password', adminAuthentification, requireCapability('manageTeam'), resendCredentialsController)
+route.delete('/team/:id', adminAuthentification, requireCapability('manageTeam'), removeMemberController)
 
 module.exports = route;
 

@@ -2,6 +2,8 @@ const express = require('express');
 const { userCreateController, userProfileController, userLogInController, userLogOutController, userGetAllController, userUpdateController, userDeleteController, sendOtpController, verifyOtpChangePasswordController, updateSelfController, forgotPasswordSendOtpController, forgotPasswordResetController } = require('../controllers/user.controller');
 const userAuthentification = require('../middlewares/userAuthentification');
 const adminAuthentification = require('../middlewares/adminAuthentification');
+const { requireCapability } = require('../utils/teamAccess');
+const manageClients = requireCapability('manageClients');
 
 const route = express.Router();
 
@@ -11,9 +13,9 @@ route.get('/',(req,res)=>{
 })
 
 route.get('/all', adminAuthentification, userGetAllController)
-route.post("/create",adminAuthentification ,userCreateController)
-route.post('/update', adminAuthentification, userUpdateController)
-route.post('/delete', adminAuthentification, userDeleteController)
+route.post("/create", adminAuthentification, manageClients, userCreateController)
+route.post('/update', adminAuthentification, manageClients, userUpdateController)
+route.post('/delete', adminAuthentification, manageClients, userDeleteController)
 route.post('/login',userLogInController)
 route.post('/forgot-password', forgotPasswordSendOtpController)
 route.post('/reset-password', forgotPasswordResetController)
