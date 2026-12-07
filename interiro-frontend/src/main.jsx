@@ -12,12 +12,15 @@ import { initPush } from './lib/push.js'
 // No-ops in the browser; only meaningful inside the Capacitor app.
 SplashScreen.hide().catch(() => {})
 StatusBar.setStyle({ style: Style.Light }).catch(() => {})
-initPush()
 
-createRoot(document.getElementById('root')).render(
-  <HashRouter>
-    <PopcardProvider>
-      <App />
-    </PopcardProvider>
-  </HashRouter>
-)
+// index.html shows an "update WebView" message instead on browsers too old for the styles.
+if (!window.__outdatedWebView) {
+  initPush()
+  createRoot(document.getElementById('root')).render(
+    <HashRouter>
+      <PopcardProvider>
+        <App />
+      </PopcardProvider>
+    </HashRouter>
+  )
+}

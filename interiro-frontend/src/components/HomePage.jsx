@@ -1,8 +1,10 @@
 import { useNavigate } from "react-router-dom";
 import { BRAND, copyright, splitTwoTone } from "../brand.js";
+import { useResumeSession } from "../lib/session.js";
 
 const HomePage = () => {
   const navigate = useNavigate();
+  useResumeSession("last");
 
   const roles = [
     {

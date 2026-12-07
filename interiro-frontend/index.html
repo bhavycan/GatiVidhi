@@ -15,6 +15,25 @@
   <body>
     <noscript>%APP_NAME% needs JavaScript enabled to run.</noscript>
     <div id="root"></div>
+    <script>
+      // The styles need Chrome / Android System WebView 111+. Older phones would show a
+      // blank screen, so explain how to fix it instead. Plain ES5 on purpose.
+      (function () {
+        var match = /Chrome\/(\d+)/.exec(navigator.userAgent);
+        if (!match || parseInt(match[1], 10) >= 111) return;
+        var inApp = /; wv\)/.test(navigator.userAgent);
+        var what = inApp ? 'Android System WebView' : 'Google Chrome';
+        var link = 'https://play.google.com/store/apps/details?id=' + (inApp ? 'com.google.android.webview' : 'com.android.chrome');
+        document.getElementById('root').innerHTML =
+          '<div style="font-family:sans-serif;padding:48px 28px;text-align:center;color:#222">' +
+          '<h2 style="color:%BRAND_COLOR%">Please update ' + what + '</h2>' +
+          '<p style="line-height:1.5">%APP_NAME% needs a newer version of ' + what + ' to display correctly. ' +
+          'Update it from the Play Store, then open %APP_NAME% again.</p>' +
+          '<p><a href="' + link + '" style="display:inline-block;margin-top:12px;padding:12px 22px;border-radius:24px;background:%BRAND_COLOR%;color:#fff;text-decoration:none">Open Play Store</a></p>' +
+          '</div>';
+        window.__outdatedWebView = true;
+      })();
+    </script>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

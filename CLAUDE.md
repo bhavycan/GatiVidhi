@@ -59,6 +59,13 @@ npm run lint       # must stay at 0 errors (warnings are the existing mount-only
 npm run build      # needs VITE_API_URL for production (see .env.production.example)
 npm run build:mobile && npm run open:android
 ```
+Android builds (no Android Studio needed): `.env.production` must set `VITE_API_URL`; Gradle needs **JDK 21**
+(`JAVA_HOME=~/.jdks/jbr-21.*` on this machine; JDK 18 is too old, Android Studio's bundled JDK 25 is too new for Gradle 8.14)
+and `android/local.properties` with `sdk.dir`. Then `npm run build:mobile` and in `android/`:
+`./gradlew assembleDebug` (test APK), `./gradlew bundleRelease` (Play Store `.aab`), `./gradlew assembleRelease` (signed APK).
+Release signing reads `android/keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`); it and
+`*.jks` are git-ignored, and without it release builds come out unsigned. Losing the upload key means asking Google
+Play support for an upload-key reset, so it must be backed up outside the repo.
 Backend tests: `npm test` = `check` + `test:e2e` (real server against an in-memory MongoDB, all external
 services blanked — safe anywhere). `npm run test:integration` exercises the REAL services from `.env`
 (Atlas, Cloudinary, Brevo, Gemini) on an isolated, auto-dropped database (`INTEGRATION_MONGOURL=memory`
@@ -218,6 +225,9 @@ every related collection and Cloudinary asset and unassigns workers. Use it for 
 
 ## Frontend architecture
 
+- **Staying signed in**: `lib/session.js` — login pages call `useResumeSession(role)` and skip to the dashboard when
+  the cookie is still valid; the home page uses `useResumeSession('last')` (role remembered by `rememberRole` on login).
+  `MainActivity.onPause` flushes the WebView cookie store so a login survives the app being killed.
 - **Routing**: `HashRouter` (required for Capacitor's file-based webview). Because of that,
   `window.location.pathname` is always `/` — use `useLocation()` or `currentRoute()` from `lib/http.js`.
   Every page is `React.lazy`-loaded in `App.jsx`; unknown routes redirect to `/`.
@@ -265,7 +275,12 @@ every related collection and Cloudinary asset and unassigns workers. Use it for 
 - Push: headless-browser tests cannot receive pushes from Google's push service, so delivery to a real phone/browser
   was verified only up to "accepted by FCM" + the service worker's display logic. Native (FCM) push is untested until a
   Firebase project is set up.
-- Capacitor config ships `webContentsDebuggingEnabled: true`, `androidScheme: "http"` and cleartext enabled — review before a store release.
+- The app needs Chrome / Android System WebView **111+** (Tailwind 4). `index.html` shows an "update WebView" screen on
+  older engines instead of a blank page. Android app origin is `http://localhost` (`androidScheme: "http"`, kept so existing
+  installs keep their local storage); cleartext traffic and mixed content are off. WebView debugging is on only in debug builds.
+- Android WebView scales text with the phone's font-size setting; `index.css` gives inputs `min-width: 0` so icon + input +
+  button rows don't overflow. Check new forms with a large system font.
+- Sessions last 24 h (`ONE_DAY_MS` in `utils/authTokens.js`), so app users sign in again daily.
 - `npm run lint` still reports react-hooks/exhaustive-deps *warnings* for mount-only effects.
 - App-level safety nets: `ErrorBoundary` (friendly crash/offline-chunk screen) and `OfflineBanner` wrap all routes in `App.jsx`.
 - Icons come from the local `remixicon` npm package (works offline in the native app).
