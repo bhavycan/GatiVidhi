@@ -4,7 +4,10 @@
 const jwt = require('jsonwebtoken');
 const { blacklistModel } = require('../models/blacklisttoken');
 
-const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+// How long a login lasts. The app keeps people signed in across launches, so a month
+// rather than a day. Logout and team removal still end a session immediately.
+const SESSION_DAYS = 30;
+const SESSION_MS = SESSION_DAYS * 24 * 60 * 60 * 1000;
 
 const ROLES = {
   user: { cookie: 'token', secretEnv: 'USER_JWT_SECRET' },
@@ -24,10 +27,10 @@ const roleConfig = (role) => {
 };
 
 const signToken = (role, payload) =>
-  jwt.sign(payload, process.env[roleConfig(role).secretEnv], { expiresIn: '24h' });
+  jwt.sign(payload, process.env[roleConfig(role).secretEnv], { expiresIn: `${SESSION_DAYS}d` });
 
 const setAuthCookie = (res, role, token) =>
-  res.cookie(roleConfig(role).cookie, token, { ...COOKIE_OPTIONS, maxAge: ONE_DAY_MS });
+  res.cookie(roleConfig(role).cookie, token, { ...COOKIE_OPTIONS, maxAge: SESSION_MS });
 
 const clearAuthCookie = (res, role) =>
   res.cookie(roleConfig(role).cookie, '', { ...COOKIE_OPTIONS, maxAge: 0 });
@@ -74,7 +77,10 @@ const loadTeamMember = async (data) => {
 const revokeToken = async (token) => {
   if (!token) return;
   try {
-    await blacklistModel.create({ token });
+    // Keep it blacklisted until the token would have expired on its own.
+    const exp = jwt.decode(token)?.exp;
+    const expiresAt = exp ? new Date(exp * 1000) : new Date(Date.now() + SESSION_MS);
+    await blacklistModel.create({ token, expiresAt });
   } catch (err) {
     if (err.code !== 11000) throw err;
   }

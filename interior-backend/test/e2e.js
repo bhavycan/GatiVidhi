@@ -334,6 +334,8 @@ const { ObjectId } = mongoose.Types;
     const oldCookie = c2.cookieHeader();
     check('client logout', (await c2.post('/user/logout', {})).status === 200);
     check('revoked session → 401', (await fetch(`${BASE}/user/profile`, { headers: { Cookie: oldCookie } })).status === 401);
+    const revoked = await db.collection('blacklists').findOne({}, { sort: { _id: -1 } });
+    check('30-day session stays revoked until it expires', revoked?.expiresAt - Date.now() > 29 * 864e5, String(revoked?.expiresAt));
     check('delete project', (await admin.post('/project/delete', { id: alphaId })).status === 200);
     const oid = new ObjectId(alphaId);
     const leftovers = {};

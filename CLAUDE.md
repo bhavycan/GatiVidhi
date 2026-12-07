@@ -104,11 +104,12 @@ One deployment = one firm. Never hard-code a company name; use the brand config.
 ## Backend architecture
 
 **Auth** — three independent JWT cookies: `token` (client), `admintoken`, `workertoken`, each signed
-with its own secret, 24 h, `httpOnly; Secure; SameSite=None` (API and app are on different origins).
+with its own secret, 30 days (`SESSION_DAYS`), `httpOnly; Secure; SameSite=None` (API and app are on different origins).
 All cookie/JWT logic lives in `utils/authTokens.js`; routes use `requireRole('user'|'admin'|'worker')`
 via the `*Authentification.js` wrappers, which put the payload on `req.user` / `req.admin` / `req.worker`.
 - Any auth failure (no cookie, expired, revoked) is **401**; the frontend relies on that to redirect.
-- Logout blacklists the token (`blacklisttoken` collection, TTL 1 day).
+- Logout blacklists the token (`blacklisttoken` collection) until the token's own expiry (`expiresAt` TTL index;
+  the old 1-day `createdAt` TTL index may still exist in older databases and only affects old rows).
 - Admin tokens must belong to an existing team member: `verifyRoleToken('admin')` loads the `admin` document on
   every request and puts `{ _id, email, name, teamRole, isPrimaryOwner }` on `req.admin`. Removing a member ends
   their sessions immediately; a role change applies on the next request. The `ADMIN_EMAIL` account is always an owner.
@@ -280,7 +281,6 @@ every related collection and Cloudinary asset and unassigns workers. Use it for 
   installs keep their local storage); cleartext traffic and mixed content are off. WebView debugging is on only in debug builds.
 - Android WebView scales text with the phone's font-size setting; `index.css` gives inputs `min-width: 0` so icon + input +
   button rows don't overflow. Check new forms with a large system font.
-- Sessions last 24 h (`ONE_DAY_MS` in `utils/authTokens.js`), so app users sign in again daily.
 - `npm run lint` still reports react-hooks/exhaustive-deps *warnings* for mount-only effects.
 - App-level safety nets: `ErrorBoundary` (friendly crash/offline-chunk screen) and `OfflineBanner` wrap all routes in `App.jsx`.
 - Icons come from the local `remixicon` npm package (works offline in the native app).
