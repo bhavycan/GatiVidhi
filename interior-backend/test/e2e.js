@@ -6,7 +6,8 @@
 const mongoose = require('mongoose');
 const bcrypt = require('bcrypt');
 const { MongoMemoryServer } = require('mongodb-memory-server');
-const { createReporter, startServer, createAgent, connectSocket, waitForEvent, sleep } = require('./helpers');
+const webpush = require('web-push');
+const { createReporter, startServer, createAgent, connectSocket, waitForEvent, createPushService, sleep } = require('./helpers');
 
 const PORT = 3999;
 const BASE = `http://localhost:${PORT}`;
@@ -17,6 +18,8 @@ const { ObjectId } = mongoose.Types;
   const mongo = await MongoMemoryServer.create();
   const mongoUrl = mongo.getUri('gatividhi_e2e');
   const testStart = Date.now();
+  const push = await createPushService();
+  const vapid = webpush.generateVAPIDKeys();
 
   const server = await startServer({
     PORT: String(PORT),
@@ -30,6 +33,10 @@ const { ObjectId } = mongoose.Types;
     // Blank values win over interior-backend/.env (dotenv never overrides set vars).
     SMTP_USER: '', SMTP_PASS_KEY: '', SMTP_FROM: '', AI_API_KEY: '',
     CLOUDINARY_CLOUD_NAME: '', CLOUDINARY_API_KEY: '', CLOUDINARY_API_SECRET: '',
+    // Web Push goes to the fake push service; native (FCM) push stays off.
+    VAPID_PUBLIC_KEY: vapid.publicKey, VAPID_PRIVATE_KEY: vapid.privateKey, VAPID_SUBJECT: 'mailto:admin@test.com',
+    NODE_EXTRA_CA_CERTS: push.certFile, FIREBASE_SERVICE_ACCOUNT: '',
+    COMPANY_LOGO_URL: '', PAYMENT_DETAILS: '', DEFAULT_TAX_PERCENT: '', QUOTATION_PREFIX: '', INVOICE_PREFIX: '', RECEIPT_PREFIX: '',
   });
 
   await mongoose.connect(mongoUrl);
@@ -38,6 +45,8 @@ const { ObjectId } = mongoose.Types;
     db.collection(collection).updateOne({ email }, { $set: { password: await bcrypt.hash(pw, 4) } });
 
   const admin = createAgent(BASE), c1 = createAgent(BASE), c2 = createAgent(BASE), anon = createAgent(BASE), worker = createAgent(BASE);
+  const designer = createAgent(BASE), manager = createAgent(BASE);
+  const isPdf = async (res) => res.status === 200 && res.headers.get('content-type') === 'application/pdf' && Buffer.from(await res.arrayBuffer()).subarray(0, 4).toString() === '%PDF';
 
   try {
     section('Basics & auth');
@@ -170,6 +179,157 @@ const { ObjectId } = mongoose.Types;
     wf.append('projectId', betaId);
     check('worker cannot post to unassigned project', (await worker.postForm('/worker/update', wf)).status === 403);
 
+    section('Team accounts');
+    const ownerProfile = (await admin.get('/admin/profile-info')).data;
+    check('seeded admin is the owner', ownerProfile.admin?.teamRole === 'owner' && ownerProfile.permissions?.manageTeam === true, JSON.stringify(ownerProfile));
+    const inv = await admin.post('/admin/team', { name: 'Dee Signer', email: 'Dee@Test.com', teamRole: 'designer' });
+    check('owner invites a designer (password returned when email is off)', inv.status === 201 && inv.data.emailSent === false && inv.data.temporaryPassword, JSON.stringify(inv.data));
+    check('duplicate team email rejected', (await admin.post('/admin/team', { name: 'X', email: 'dee@test.com' })).status === 400);
+    check('invalid role rejected', (await admin.post('/admin/team', { name: 'X', email: 'x1@test.com', teamRole: 'boss' })).status === 400);
+    const invM = await admin.post('/admin/team', { name: 'Mona Manager', email: 'mona@test.com', teamRole: 'manager' });
+    check('owner invites a manager', invM.status === 201);
+    const designerId = inv.data.member._id;
+    check('designer logs in with the temporary password', (await designer.post('/admin/login', { email: 'dee@test.com', password: inv.data.temporaryPassword })).status === 200);
+    check('manager logs in', (await manager.post('/admin/login', { email: 'mona@test.com', password: invM.data.temporaryPassword })).status === 200);
+    const dProfile = (await designer.get('/admin/profile-info')).data;
+    check('designer profile shows role + limited permissions', dProfile.admin?.teamRole === 'designer' && dProfile.permissions?.finance === false && dProfile.permissions?.allProjects === false);
+    check('unassigned designer sees no projects', (await designer.get('/project/all')).data.projects?.length === 0);
+    check('designer cannot create clients', (await designer.post('/user/create', { name: 'Y', email: 'y@test.com', phone: '9000000009' })).status === 403);
+    check('designer cannot see payments', (await designer.get('/payment/all')).status === 403);
+    check('designer cannot open the team page', (await designer.get('/admin/team')).status === 403);
+    check('designer cannot delete projects', (await designer.post('/project/delete', { id: betaId })).status === 403);
+    const assign = await admin.patch(`/admin/team/${designerId}`, { projectIds: [alphaId] });
+    check('owner assigns the designer to Alpha', assign.status === 200 && assign.data.member?.projects?.length === 1, JSON.stringify(assign.data));
+    const dProjects = (await designer.get('/project/all')).data.projects || [];
+    check('designer now sees only Alpha', dProjects.length === 1 && dProjects[0].projectName === 'Alpha');
+    check('project list shows its team', dProjects[0]?.team?.some((m) => m.name === 'Dee Signer'));
+    check("designer reads Alpha's tasks", (await designer.get(`/task/${alphaId}`)).status === 200);
+    check("designer blocked from Beta's tasks", (await designer.get(`/task/${betaId}`)).status === 403);
+    check("designer blocked from Beta's approvals", (await designer.get(`/approval/by-project/${betaId}`)).status === 403);
+    check('designer cannot fake a Beta daily update', (await designer.postForm('/update/create', (() => { const f = new FormData(); f.append('projectName', 'Beta'); f.append('workDone', 'x'); f.append('workLeft', 'x'); f.append('notes', 'x'); return f; })())).status === 403);
+    const dClients = (await designer.get('/user/all')).data.users || [];
+    check('designer sees only the clients of their projects', dClients.length === 1 && dClients[0].email === 'client.one@test.com', JSON.stringify(dClients.map((u) => u.email)));
+    check('designer sees only their approvals', ((await designer.get('/approval/all')).data.approvals || []).every((a) => String(a.projectId) === alphaId));
+    check('team list for managers', (await manager.get('/admin/team')).data.members?.length === 3);
+    check('managers cannot invite', (await manager.post('/admin/team', { name: 'Z', email: 'z@test.com' })).status === 403);
+    check('managers see payments', (await manager.get('/payment/all')).status === 200);
+    check('owner cannot change own role', (await admin.patch(`/admin/team/${ownerProfile.admin._id}`, { teamRole: 'designer' })).status === 400);
+    check('main owner cannot be removed', (await admin.del(`/admin/team/${ownerProfile.admin._id}`)).status === 400);
+    await admin.patch(`/admin/team/${designerId}`, { teamRole: 'manager' });
+    check('role change applies without re-login', (await designer.get('/payment/all')).status === 200);
+    await admin.patch(`/admin/team/${designerId}`, { teamRole: 'designer' });
+    check('…and back', (await designer.get('/payment/all')).status === 403);
+    await designer.post('/note/create', { title: 'Designer todo' });
+    check('notes are personal', !((await admin.get('/note/all')).data || []).some((n) => n.title === 'Designer todo'));
+    check('owner removes the manager', (await admin.del(`/admin/team/${invM.data.member._id}`)).status === 200);
+    check("removed member's session ends", (await manager.get('/admin/profile-info')).status === 401);
+
+    section('Team chat access');
+    const dSock = await connectSocket(BASE, '/dm', designer.cookieHeader(), 'admin');
+    const ca = await connectSocket(BASE, '/dm', c1.cookieHeader(), 'user');
+    const cb = await connectSocket(BASE, '/dm', c2.cookieHeader(), 'user');
+    await sleep(300);
+    const betaNotify = waitForEvent(dSock.socket, 'dm:notify', 1500);
+    cb.socket.emit('dm:send', { text: 'beta question' });
+    check('designer is not told about other projects’ chats', (await betaNotify) === null);
+    const alphaNotify = waitForEvent(dSock.socket, 'dm:notify');
+    ca.socket.emit('dm:send', { text: 'alpha question' });
+    check('designer is told about their project’s chat', (await alphaNotify)?.projectName === 'Alpha');
+    const denied = waitForEvent(dSock.socket, 'dm:error');
+    dSock.socket.emit('dm:send', { targetClientId: String(cr2.data._id), text: 'hi from designer' });
+    check('designer cannot message other clients', typeof (await denied) === 'string');
+    check("designer cannot read other clients' chat history", (await designer.get(`/chat/dm/history/${cr2.data._id}`)).status === 403);
+    [dSock, ca, cb].forEach((x) => x.socket.close());
+
+    section('Push notifications');
+    const pcfg = (await anon.get('/push/config')).data;
+    check('push config is public', pcfg.webPush === true && pcfg.publicKey === vapid.publicKey && pcfg.nativePush === false, JSON.stringify(pcfg));
+    check('subscribing needs the role cookie', (await anon.post('/push/subscribe', { role: 'user', subscription: push.subscription('anon') })).status === 401);
+    check('invalid subscription rejected', (await c1.post('/push/subscribe', { role: 'user', subscription: { endpoint: 'http://insecure', keys: {} } })).status === 400);
+    check('client subscribes', (await c1.post('/push/subscribe', { role: 'user', subscription: push.subscription('client1') })).status === 200);
+    check('owner subscribes', (await admin.post('/push/subscribe', { role: 'admin', subscription: push.subscription('owner') })).status === 200);
+    check('designer subscribes', (await designer.post('/push/subscribe', { role: 'admin', subscription: push.subscription('designer') })).status === 200);
+    check('worker subscribes', (await worker.post('/push/subscribe', { role: 'worker', subscription: push.subscription('worker') })).status === 200);
+    check('test push reaches the device', (await c1.post('/push/test', { role: 'user' })).data?.delivered === 1);
+    check('…and decrypts to the message', Boolean(await push.waitForPush('client1', (p) => p.tag === 'test')));
+    await c1.post('/comment/create', { note: 'Paint is peeling', priorityLevel: 'high' });
+    check('client ticket → owner push', Boolean(await push.waitForPush('owner', (p) => /ticket/i.test(p.title) && p.url === '/admin/tickets')));
+    check('client ticket → designer on the project gets it too', Boolean(await push.waitForPush('designer', (p) => /ticket/i.test(p.title))));
+    await c2.post('/comment/create', { note: 'Beta door squeaks', priorityLevel: 'low' });
+    await push.waitForPush('owner', (p) => /Beta/.test(p.title));
+    check("designer is not pushed about other projects", !push.pushesFor('designer').some((p) => /Beta/.test(p.title)));
+    await admin.post('/worker/assign-project', { workerId: String(wDoc._id), projectId: alphaId });
+    check('worker assignment → worker push', Boolean(await push.waitForPush('worker', (p) => /Alpha/.test(p.body))));
+    await admin.post('/task/update', { projectId: alphaId, tasks: [{ name: 'A', status: 'completed' }, { name: 'B', status: 'completed' }, { name: 'C', status: 'completed' }] });
+    check('task completed → client push with deep link', Boolean(await push.waitForPush('client1', (p) => p.url === '/user/projectview' && /C/.test(p.body))));
+    check('dead subscriptions are removed', (await c2.post('/push/subscribe', { role: 'user', subscription: push.subscription('gone-c2') })).status === 200
+      && (await c2.post('/push/test', { role: 'user' })).status === 404
+      && (await db.collection('pushsubscriptions').countDocuments({ key: /gone-c2/ })) === 0);
+    const c1Endpoint = (await db.collection('pushsubscriptions').findOne({ key: /client1/ })).key;
+    check('unsubscribe works without login', (await anon.post('/push/unsubscribe', { role: 'user', endpoint: c1Endpoint })).status === 200
+      && (await c1.post('/push/test', { role: 'user' })).status === 404);
+    await c1.post('/push/subscribe', { role: 'user', subscription: push.subscription('client1b') });
+
+    section('Quotations');
+    const defaults = (await designer.get('/quotation/defaults')).data;
+    check('quotation defaults', defaults.taxPercent === 18 && defaults.terms?.length > 0);
+    const qItems = [
+      { room: 'Living room', description: 'TV unit', quantity: 2, unit: 'nos', rate: 10000 },
+      { room: 'Kitchen', description: 'Modular kitchen', quantity: 1, rate: 150000 },
+    ];
+    const q1 = await designer.post('/quotation', { projectId: alphaId, title: 'Full interiors', items: qItems, discount: 10000 });
+    check('designer drafts a quotation', q1.status === 201, JSON.stringify(q1.data));
+    const q = q1.data.quotation || {};
+    check('server computes totals (subtotal − discount + 18% GST)', q.subtotal === 170000 && q.taxAmount === 28800 && q.total === 188800, JSON.stringify({ s: q.subtotal, t: q.taxAmount, tot: q.total }));
+    check('quotation number per financial year', /^QT\/\d\d-\d\d\/0001$/.test(q.number), q.number);
+    check('designer cannot quote other projects', (await designer.post('/quotation', { projectId: betaId, title: 'X', items: qItems })).status === 403);
+    check('empty quotation rejected', (await designer.post('/quotation', { projectId: alphaId, title: 'X', items: [] })).status === 400);
+    check('drafts are hidden from the client', (await c1.get('/quotation/my')).data.quotations?.length === 0);
+    const edited = await designer.put(`/quotation/${q._id}`, { items: [{ ...qItems[0], quantity: 3 }, qItems[1]] });
+    check('editing a draft recalculates', edited.data.quotation?.subtotal === 180000, JSON.stringify(edited.data));
+    check('team quotation PDF', await isPdf(await designer.raw(`/quotation/${q._id}/pdf`)));
+    check('send to client', (await designer.post(`/quotation/${q._id}/send`, {})).status === 200);
+    check('client pushed about the quotation', Boolean(await push.waitForPush('client1b', (p) => p.url === '/user/quotations')));
+    const myQ = (await c1.get('/quotation/my')).data.quotations || [];
+    check('client sees the sent quotation', myQ.length === 1 && myQ[0].status === 'sent');
+    check('client gets an in-app notification', (await c1.get('/project/notifications')).data.notifications.some((n) => n.type === 'quotation'));
+    check('other clients cannot see or accept it', (await c2.get('/quotation/my')).data.quotations?.length === 0 && (await c2.post(`/quotation/my/${q._id}/accept`, {})).status === 404);
+    check('sent quotations are locked', (await designer.put(`/quotation/${q._id}`, { title: 'Changed' })).status === 400);
+    check('declining needs a reason', (await c1.post(`/quotation/my/${q._id}/decline`, {})).status === 400);
+    check('client declines with a note', (await c1.post(`/quotation/my/${q._id}/decline`, { note: 'Kitchen is over budget' })).status === 200);
+    check('team pushed about the decline', Boolean(await push.waitForPush('designer', (p) => /declined/i.test(p.title))));
+    const rev = await designer.post(`/quotation/${q._id}/revise`, {});
+    check('revision keeps the number, bumps the revision', rev.status === 201 && rev.data.quotation?.number === q.number && rev.data.quotation?.revision === 2, JSON.stringify(rev.data));
+    check('only one open draft revision', (await designer.post(`/quotation/${q._id}/revise`, {})).status === 400);
+    await designer.put(`/quotation/${rev.data.quotation._id}`, { discount: 30000 });
+    await designer.post(`/quotation/${rev.data.quotation._id}/send`, {});
+    const afterRev = (await c1.get('/quotation/my')).data.quotations || [];
+    check('client sees only the latest revision', afterRev.length === 1 && afterRev[0].revision === 2 && afterRev[0].displayNumber.endsWith('(Rev 2)'));
+    check('older version marked superseded', (await designer.get(`/quotation/${q._id}`)).data.quotation?.status === 'superseded');
+    check('client accepts', (await c1.post(`/quotation/my/${rev.data.quotation._id}/accept`, { note: 'Go ahead' })).status === 200);
+    check('cannot respond twice', (await c1.post(`/quotation/my/${rev.data.quotation._id}/accept`, {})).status === 400);
+    check('accepted quotations cannot be deleted or revised', (await designer.del(`/quotation/${rev.data.quotation._id}`)).status === 400 && (await designer.post(`/quotation/${rev.data.quotation._id}/revise`, {})).status === 400);
+    check('client quotation PDF', await isPdf(await c1.raw(`/quotation/my/${rev.data.quotation._id}/pdf`)));
+    check("other clients cannot download it", (await c2.raw(`/quotation/my/${rev.data.quotation._id}/pdf`)).status === 404);
+    const q2 = await admin.post('/quotation', { projectId: betaId, title: 'Wardrobes', items: [{ description: 'Wardrobe', quantity: 1, rate: 50000 }], taxPercent: 0, validUntil: '2020-01-01' });
+    check('next quotation gets the next number', /\/0002$/.test(q2.data.quotation?.number || ''));
+    check('expired quotations cannot be sent', (await admin.post(`/quotation/${q2.data.quotation._id}/send`, {})).status === 400);
+    check('designer list is scoped', ((await designer.get('/quotation/all')).data.quotations || []).every((x) => String(x.projectId._id) === alphaId));
+    check('drafts can be deleted', (await admin.del(`/quotation/${q2.data.quotation._id}`)).status === 200);
+
+    section('Invoices & receipts');
+    const planDoc = await db.collection('payments').findOne({ projectId: new ObjectId(alphaId) });
+    const [paidIns, dueIns] = planDoc.installments;
+    check('receipt number issued when marked paid', /^RCT\/\d\d-\d\d\/0001$/.test(paidIns.receiptNumber || ''), paidIns.receiptNumber);
+    check('receipt PDF', await isPdf(await admin.raw(`/payment/document/${planDoc._id}/${paidIns._id}`)));
+    check('invoice PDF for a pending installment', await isPdf(await admin.raw(`/payment/document/${planDoc._id}/${dueIns._id}`)));
+    const invNo = (await db.collection('payments').findOne({ _id: planDoc._id })).installments[1].invoiceNumber;
+    await admin.raw(`/payment/document/${planDoc._id}/${dueIns._id}`);
+    check('invoice number issued once and kept', /^INV\/\d\d-\d\d\/0001$/.test(invNo || '') && (await db.collection('payments').findOne({ _id: planDoc._id })).installments[1].invoiceNumber === invNo, invNo);
+    check('client downloads own invoice', await isPdf(await c1.raw(`/payment/my/document/${dueIns._id}`)));
+    check("other clients can't", (await c2.raw(`/payment/my/document/${dueIns._id}`)).status === 404);
+    check('designers cannot issue invoices', (await designer.raw(`/payment/document/${planDoc._id}/${dueIns._id}`)).status === 403);
+
     section('Logout & cascade delete');
     const oldCookie = c2.cookieHeader();
     check('client logout', (await c2.post('/user/logout', {})).status === 200);
@@ -177,7 +337,7 @@ const { ObjectId } = mongoose.Types;
     check('delete project', (await admin.post('/project/delete', { id: alphaId })).status === 200);
     const oid = new ObjectId(alphaId);
     const leftovers = {};
-    for (const c of ['dailyupdates', 'reports', 'tasklists', 'approvals', 'payments', 'directmessages']) {
+    for (const c of ['dailyupdates', 'reports', 'tasklists', 'approvals', 'payments', 'directmessages', 'quotations']) {
       leftovers[c] = await db.collection(c).countDocuments({ projectId: oid });
     }
     check('no orphaned data', Object.values(leftovers).every((n) => n === 0), JSON.stringify(leftovers));
@@ -198,6 +358,7 @@ const { ObjectId } = mongoose.Types;
     console.log(`\n${results.passed} passed, ${results.failed} failed`);
     if (results.failed) console.log('\n--- server log (tail) ---\n' + server.getLog().split('\n').slice(-40).join('\n'));
     server.stop();
+    push.close();
     await mongoose.disconnect();
     await mongo.stop();
     process.exit(results.failed ? 1 : 0);

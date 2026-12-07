@@ -82,6 +82,9 @@ const renderEmail = async (user, templateName) => {
 
 const sendEmail = async (user, templateName) => {
   try {
+    if (!process.env.SMTP_USER || !process.env.SMTP_PASS_KEY) {
+      throw new Error('Email is not configured (SMTP_USER / SMTP_PASS_KEY missing)');
+    }
     const html = await renderEmail(user, templateName);
     const info = await transporter.sendMail({ from: FROM, to: user.email, subject: user.subject, html });
     console.log(`[EMAIL] "${templateName}" sent:`, info.messageId);

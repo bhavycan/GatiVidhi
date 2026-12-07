@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import axios from 'axios'
 import Navbar from '../../templates/Navbar'
 import { API_BASE } from '../../config.js'
+import { PushSettings } from '../common/PushControls.jsx'
 
 const Field = ({ icon, label, value, editing, name, onChange, type = 'text', disabled = false }) => (
   <div className='w-full'>
@@ -223,6 +224,11 @@ const ClientProfile = () => {
                 </p>
               )}
             </div>
+          </div>
+
+          {/* Push notifications */}
+          <div className='w-full mb-6'>
+            <PushSettings role='user' />
           </div>
 
           {/* Change Password Card */}

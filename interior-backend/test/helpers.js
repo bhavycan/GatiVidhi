@@ -90,6 +90,10 @@ const createAgent = (baseUrl) => {
     get: (url) => call('GET', url),
     del: (url) => call('DELETE', url),
     post: (url, json) => call('POST', url, { json }),
+    put: (url, json) => call('PUT', url, { json }),
+    patch: (url, json) => call('PATCH', url, { json }),
+    // Raw response (for binary downloads such as PDFs).
+    raw: (url) => fetch(baseUrl + url, { headers: { Cookie: cookieHeader() } }),
     postForm: (url, form) => call('POST', url, { form }),
   };
 };
@@ -115,4 +119,79 @@ const waitForEvent = (socket, event, ms = 3000) =>
     });
   });
 
-module.exports = { sleep, createReporter, startServer, createAgent, connectSocket, waitForEvent, BACKEND_DIR };
+// Fake Web Push service for tests: an HTTPS server (throwaway self-signed certificate,
+// trusted by the API via NODE_EXTRA_CA_CERTS) that decrypts every push it receives with
+// the keys of the fake device it was addressed to. Endpoints starting with "gone" answer
+// 410, like a real push service does for an uninstalled app.
+const createPushService = async () => {
+  const fs = require('fs');
+  const os = require('os');
+  const https = require('https');
+  const crypto = require('crypto');
+  const ece = require('http_ece');
+  const selfsigned = require('selfsigned');
+
+  const pems = selfsigned.generate([{ name: 'commonName', value: 'localhost' }], {
+    days: 1,
+    keySize: 2048,
+    extensions: [{ name: 'subjectAltName', altNames: [{ type: 2, value: 'localhost' }] }],
+  });
+  const certFile = path.join(os.tmpdir(), `gatividhi-push-test-${process.pid}.pem`);
+  fs.writeFileSync(certFile, pems.cert);
+
+  const devices = new Map();
+  const received = [];
+  const server = https.createServer({ key: pems.private, cert: pems.cert }, (req, res) => {
+    const name = decodeURIComponent(req.url.slice(1));
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => {
+      if (name.startsWith('gone')) {
+        res.statusCode = 410;
+        return res.end();
+      }
+      let payload = null;
+      const device = devices.get(name);
+      try {
+        const plain = ece.decrypt(Buffer.concat(chunks), { version: 'aes128gcm', privateKey: device.ecdh, authSecret: device.auth });
+        payload = JSON.parse(plain.toString());
+      } catch {
+        payload = { undecryptable: true };
+      }
+      received.push({ name, payload });
+      res.statusCode = 201;
+      res.end();
+    });
+  });
+  await new Promise((resolve) => server.listen(0, resolve));
+  const { port } = server.address();
+
+  // A new fake browser subscription named `name`.
+  const subscription = (name) => {
+    const ecdh = crypto.createECDH('prime256v1');
+    ecdh.generateKeys();
+    const auth = crypto.randomBytes(16);
+    devices.set(name, { ecdh, auth });
+    return { endpoint: `https://localhost:${port}/${name}`, keys: { p256dh: ecdh.getPublicKey().toString('base64url'), auth: auth.toString('base64url') } };
+  };
+
+  const pushesFor = (name) => received.filter((r) => r.name === name).map((r) => r.payload);
+  // Waits until `name` has received a push matching `predicate` (or times out → null).
+  const waitForPush = async (name, predicate = () => true, ms = 5000) => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      const hit = pushesFor(name).find(predicate);
+      if (hit) return hit;
+      await sleep(100);
+    }
+    return null;
+  };
+
+  const close = () => {
+    server.close();
+    try { fs.unlinkSync(certFile); } catch { /* already gone */ }
+  };
+  return { certFile, subscription, pushesFor, waitForPush, close };
+};
+
+module.exports = { sleep, createReporter, startServer, createAgent, connectSocket, waitForEvent, createPushService, BACKEND_DIR };

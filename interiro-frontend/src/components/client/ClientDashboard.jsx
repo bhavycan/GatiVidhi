@@ -17,6 +17,7 @@ import { usePopcard } from '../../context/PopCardContext';
 import axios from 'axios';
 import { useNavigate } from 'react-router-dom';
 import { API_BASE } from '../../config.js'
+import { PushPrompt } from '../common/PushControls.jsx'
 
 
 const ClientDashboard = () => {
@@ -146,6 +147,9 @@ const { showPopcard, popcard } = usePopcard();
 
           <section ref={parent} className='main-container w-full flex-1 relative z-10 overflow-y-auto overflow-x-hidden pb-6'>
             <section className='title w-full mt-[10%]'>
+              <div className='mb-4'>
+                <PushPrompt role='user' message='Hear about new site photos, approvals, quotations and messages the moment they arrive.' />
+              </div>
               {!projectinfo && (
                 <div className='w-full py-6 px-4 rounded-xl bg-white/20 backdrop-blur-sm border border-white/30 text-center mb-6'>
                   <i className='ri-building-2-line text-3xl text-[#883bbc] mb-2 block'></i>

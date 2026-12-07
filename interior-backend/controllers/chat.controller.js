@@ -3,6 +3,7 @@ const { directMessageModel } = require('../models/directMessageModel');
 const { userModel } = require('../models/userModel');
 const { projectModel } = require('../models/projectModel');
 const { uploadMediaFiles } = require('../utils/cloudinary');
+const { projectScope } = require('../utils/teamAccess');
 
 // ── AI Chatbot logs (admin) ────────────────────────────────────────────────
 
@@ -10,6 +11,7 @@ const { uploadMediaFiles } = require('../utils/cloudinary');
 module.exports.getAllConversationsController = async (req, res) => {
   try {
     const conversations = await chatMessageModel.aggregate([
+      { $match: await projectScope(req.admin) },
       { $sort: { createdAt: -1 } },
       {
         $group: {
@@ -72,6 +74,7 @@ module.exports.getChatHistoryController = async (req, res) => {
 module.exports.getDMConversationsController = async (req, res) => {
   try {
     const conversations = await directMessageModel.aggregate([
+      { $match: await projectScope(req.admin) },
       { $sort: { createdAt: -1 } },
       {
         $group: {

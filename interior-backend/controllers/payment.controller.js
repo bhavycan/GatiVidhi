@@ -1,14 +1,17 @@
+const mongoose = require('mongoose');
 const { paymentModel } = require('../models/paymentModel');
 const { spendingModel } = require('../models/spendingModel');
 const { projectModel } = require('../models/projectModel');
 const { userModel } = require('../models/userModel');
 const sendEmail = require('../utils/emailNotification');
 const brand = require('../config/brand');
+const { notifyClient } = require('../utils/notify');
+const { nextDocumentNumber } = require('../utils/documentNumbers');
+const { renderInstallmentPdf, sendPdf } = require('../utils/pdfDocuments');
 
 const formatINR = (amount) => `₹${Number(amount || 0).toLocaleString('en-IN')}`;
 
-const notifyClient = (projectId, message) =>
-  projectModel.updateOne({ _id: projectId }, { $push: { notifications: { type: 'payment', message } } });
+const notifyPayment = (projectId, message) => notifyClient(projectId, 'payment', message);
 
 // GET /payment/my — client: the payment schedule of their own project
 module.exports.getMyPaymentPlanController = async (req, res) => {
@@ -52,7 +55,7 @@ module.exports.createPaymentPlanController = async (req, res) => {
     if (existing) return res.status(400).send('Payment plan already exists for this project');
 
     const plan = await paymentModel.create({ projectId, totalAmount, installments });
-    await notifyClient(projectId, `Your payment schedule (${formatINR(totalAmount)} in ${installments.length} installment${installments.length === 1 ? '' : 's'}) is now available`);
+    await notifyPayment(projectId, `Your payment schedule (${formatINR(totalAmount)} in ${installments.length} installment${installments.length === 1 ? '' : 's'}) is now available`);
     const populated = await plan.populate('projectId', 'projectName');
     res.status(201).json({ plan: populated });
   } catch (err) {
@@ -97,8 +100,9 @@ module.exports.markInstallmentPaidController = async (req, res) => {
     const wasPaid = installment.status === 'paid';
     installment.status = 'paid';
     installment.paidAt = installment.paidAt || new Date();
+    if (!installment.receiptNumber) installment.receiptNumber = await nextDocumentNumber('receipt', installment.paidAt);
     await plan.save();
-    if (!wasPaid) await notifyClient(plan.projectId, `Payment of ${formatINR(installment.amount)} received — thank you!`);
+    if (!wasPaid) await notifyPayment(plan.projectId, `Payment of ${formatINR(installment.amount)} received — thank you!`);
 
     const populated = await plan.populate('projectId', 'projectName');
     res.status(200).json({ plan: populated });
@@ -117,7 +121,16 @@ module.exports.updatePaymentPlanController = async (req, res) => {
     if (!plan) return res.status(404).send('Payment plan not found');
 
     plan.totalAmount = totalAmount ?? plan.totalAmount;
-    plan.installments = installments ?? plan.installments;
+    if (Array.isArray(installments)) {
+      // Issued invoice/receipt numbers stay with their installment even if the client omits them.
+      const issued = new Map(plan.installments.map((i) => [String(i._id), i]));
+      plan.installments = installments.map((ins) => {
+        const before = ins._id ? issued.get(String(ins._id)) : null;
+        return before
+          ? { ...ins, invoiceNumber: before.invoiceNumber, receiptNumber: before.receiptNumber }
+          : ins;
+      });
+    }
     await plan.save();
 
     const populated = await plan.populate('projectId', 'projectName');
@@ -286,5 +299,59 @@ module.exports.deleteSpendingController = async (req, res) => {
   } catch (err) {
     console.error('[SPENDING DELETE ERROR]', err);
     return res.status(500).json({ message: 'Something went wrong' });
+  }
+};
+
+// ── Invoices & receipts ─────────────────────────────────────────────────────
+
+// Gives the installment its document number the first time it is issued: an invoice number
+// while it is pending, a receipt number once it is paid. Numbers are never reused.
+const issueDocumentNumber = async (plan, installment) => {
+  const field = installment.status === 'paid' ? 'receiptNumber' : 'invoiceNumber';
+  if (installment[field]) return;
+  const number = await nextDocumentNumber(field === 'receiptNumber' ? 'receipt' : 'invoice', installment.paidAt || new Date());
+  const result = await paymentModel.updateOne(
+    { _id: plan._id, installments: { $elemMatch: { _id: installment._id, [field]: null } } },
+    { $set: { [`installments.$.${field}`]: number } }
+  );
+  if (result.modifiedCount) installment[field] = number;
+  else installment[field] = (await paymentModel.findById(plan._id).lean()).installments.find((i) => String(i._id) === String(installment._id))?.[field];
+};
+
+const installmentPdf = async (res, plan, installment) => {
+  await issueDocumentNumber(plan, installment);
+  const project = await projectModel.findById(plan.projectId).select('projectName clientId').lean();
+  const client = project ? await userModel.findById(project.clientId).select('name email phone').lean() : null;
+  const buffer = await renderInstallmentPdf({ plan, installment, project, client });
+  const kind = installment.status === 'paid' ? 'Receipt' : 'Invoice';
+  sendPdf(res, buffer, `${kind}-${installment.status === 'paid' ? installment.receiptNumber : installment.invoiceNumber}.pdf`);
+};
+
+// GET /payment/document/:planId/:installmentId — team (finance roles)
+module.exports.installmentDocumentController = async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.planId)) return res.status(404).send('Installment not found');
+  try {
+    const plan = await paymentModel.findById(req.params.planId).lean();
+    const installment = plan?.installments.find((i) => String(i._id) === req.params.installmentId);
+    if (!installment) return res.status(404).send('Installment not found');
+    await installmentPdf(res, plan, installment);
+  } catch (err) {
+    console.error('[PAYMENT DOCUMENT]', err);
+    res.status(500).send('Could not create the PDF');
+  }
+};
+
+// GET /payment/my/document/:installmentId — client: invoice or receipt for their own installment
+module.exports.myInstallmentDocumentController = async (req, res) => {
+  try {
+    const user = await userModel.findOne({ email: req.user.email }).select('_id').lean();
+    const project = user ? await projectModel.findOne({ clientId: user._id }).select('_id').lean() : null;
+    const plan = project ? await paymentModel.findOne({ projectId: project._id }).lean() : null;
+    const installment = plan?.installments.find((i) => String(i._id) === req.params.installmentId);
+    if (!installment) return res.status(404).send('Installment not found');
+    await installmentPdf(res, plan, installment);
+  } catch (err) {
+    console.error('[PAYMENT MY DOCUMENT]', err);
+    res.status(500).send('Could not create the PDF');
   }
 };

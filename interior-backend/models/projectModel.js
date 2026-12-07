@@ -12,7 +12,7 @@ const projectSchema = new Schema({
     paymentRecords :{type : [mongoose.Schema.Types.ObjectId], ref: 'payments'},
     updates : {type: [mongoose.Schema.Types.ObjectId], ref: 'dailyupdate' },
   notifications: [{
-    type: { type: String, enum: ['update', 'task', 'ticket', 'report', 'approval', 'payment'] },
+    type: { type: String, enum: ['update', 'task', 'ticket', 'report', 'approval', 'payment', 'quotation'] },
     message: { type: String },
     createdAt: { type: Date, default: Date.now },
     read: { type: Boolean, default: false }
@@ -21,6 +21,8 @@ const projectSchema = new Schema({
   totalRooms: { type: Number },
   designPdfUrl: { type: String },
   modelGlbUrl: { type: String },
+  // Team members (admin accounts) working on this project. Designers only see projects they are on.
+  team: [{ type: mongoose.Schema.Types.ObjectId, ref: 'admin' }],
 })
 
 
@@ -62,6 +64,7 @@ return validateProjectSchema.validate(project)
 // Indexes for the queries the app runs most (lookups by project / client).
 projectSchema.index({ clientId: 1 });
 projectSchema.index({ status: 1 });
+projectSchema.index({ team: 1 });
 
 const project = mongoose.model('project', projectSchema);
 module.exports = {projectModel : project, validateProject}

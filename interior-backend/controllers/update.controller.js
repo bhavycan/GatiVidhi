@@ -3,6 +3,8 @@ const {updateModel} = require('../models/updateModel');
 const {userModel} = require('../models/userModel');
 const {taskListModel} = require('../models/taskListModel');
 const { splitMedia, uploadMediaFiles } = require('../utils/cloudinary');
+const { notifyClient } = require('../utils/notify');
+const { projectScope } = require('../utils/teamAccess');
 
 // Form fields arrive as a single string or an array depending on how many values were sent.
 const toArray = (value) => (value ? (Array.isArray(value) ? value : [value]) : []);
@@ -55,10 +57,7 @@ try {
     project.updates.push(update._id);
     await project.save();
 
-    await projectModel.updateOne(
-      { _id: projectId },
-      { $push: { notifications: { type: 'update', message: `New daily update has been posted for your project` } } }
-    );
+    await notifyClient(projectId, 'update', 'New photos and progress from your site are ready to see');
 
     await taskListModel.updateOne(
         { projectId: projectId },
@@ -137,7 +136,7 @@ module.exports.updateDueTodayController = async (req, res) => {
     const startOfDay = new Date()
     startOfDay.setHours(0, 0, 0, 0)
 
-    const ongoingProjects = await projectModel.find({ status: 'ongoing' }).lean()
+    const ongoingProjects = await projectModel.find({ status: 'ongoing', ...(await projectScope(req.admin, '_id')) }).lean()
     if (!ongoingProjects.length) return res.status(200).json([])
 
     const projectIds = ongoingProjects.map(p => p._id)
@@ -176,7 +175,7 @@ module.exports.updateDueTodayController = async (req, res) => {
 module.exports.updateGetAllAdminController = async (req, res) => {
   try {
     const updates = await updateModel
-      .find({})
+      .find(await projectScope(req.admin))
       .sort({ createdAt: -1 })
       .lean();
 

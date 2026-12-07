@@ -5,8 +5,8 @@ mobile-first app serves three roles that share a single backend:
 
 | Role | Route prefix | What they do |
 |------|--------------|--------------|
-| **Admin** (one seeded account) | `/admin/*` | Creates clients & projects, plans tasks, posts daily updates, requests approvals, tracks payments, chats with clients, manages workers, materials, templates, AR models, reports |
-| **Client** (homeowner) | `/user/*` | Follows their single project: dashboard, daily updates, gallery, progress, approvals, weekly AI reports, design PDF + 3D/AR, tickets, chat with admin, AI chatbot |
+| **Team** (owner / manager / designer) | `/admin/*` | Creates clients & projects, plans tasks, posts daily updates, requests approvals, sends quotations, tracks payments + invoices, chats with clients, manages workers, materials, templates, AR models, reports. Designers only see the projects they are assigned to (see "Team accounts") |
+| **Client** (homeowner) | `/user/*` | Follows their single project: dashboard, daily updates, gallery, progress, approvals, quotations (accept / request changes), payments with invoices + receipts, weekly AI reports, design PDF + 3D/AR, tickets, chat with the team, AI chatbot |
 | **Worker** (site staff) | `/worker/*` | Submits daily site photos/videos for the project they are assigned to |
 
 The former browser-only admin panel (`admin-desktop/`) was removed; the mobile app's `/admin/*`
@@ -22,14 +22,17 @@ interior-backend/     Express 5 + MongoDB (Mongoose 8) + Socket.IO API      → 
   middlewares/        requireRole.js + admin/user/workerAuthentification.js (thin wrappers)
   models/             Mongoose schemas (see "Data model")
   routes/             one router per resource, mounted at /<resource>
-  utils/              authTokens, cloudinary, otpStore, projectCleanup, aiReportGeneration, emailNotification, …
+  utils/              authTokens, teamAccess, notify, push, pdfDocuments, documentNumbers, cloudinary, otpStore, projectCleanup, …
+  assets/fonts/       Poppins (OFL) — used by the PDF documents (has the ₹ glyph)
   cron/emailCron.js   Monday 09:00 weekly AI report + email
-  views/*.ejs         email templates (credentials, OTP, welcome, approval, payment reminder, report)
+  views/emails/*.ejs  email templates (layout + credentials, OTP, welcome, approval, payment reminder, report, quotation)
   scripts/checkSyntax.js   `npm run check`
 interiro-frontend/    React 19 + Vite 7 + Tailwind 4 SPA, wrapped by Capacitor 8 for Android/iOS
   src/App.jsx         all routes (HashRouter, lazy-loaded pages)
   src/lib/http.js     global axios setup: credentials + 401 → login redirect, errorMessage()
   src/lib/socket.js   createSocket(namespace, role)
+  src/lib/push.js     push notifications (web push via public/sw.js, native via Capacitor/FCM)
+  src/lib/adminMe.js  useAdminMe(): logged-in team member + role permissions
   src/context/        PopCard (top banner), AdminMsg / ClientMsg (unread chat badges)
   src/components/admin|client|common, src/worker/   pages
   src/templates/      shared UI pieces (navbars, cards, dropdown, PDF viewer, sheets)
@@ -68,11 +71,17 @@ of `ADMIN_EMAIL`; uploads are deleted and verified gone. Before finishing a chan
 Required (server exits with a clear message if missing): `MONGOURL`, `ADMIN_EMAIL`, `ADMIN_SECRET`,
 `USER_JWT_SECRET`, `ADMIN_JWT_SECRET`, `WORKER_JWT_SECRET`.
 Optional — features degrade with a warning: `CLOUDINARY_*` (uploads), `SMTP_USER`/`SMTP_PASS_KEY`/`SMTP_FROM`
-(Brevo email), `AI_API_KEY`/`GEMINI_MODEL` (chatbot + reports), `CLIENT_APP_URL` (links in emails),
-`CORS_ORIGINS` (extra origins, comma separated), `TRUST_PROXY` (default 1 = behind a PaaS proxy), `PORT`.
-The admin account is created on first boot from `ADMIN_EMAIL`/`ADMIN_SECRET` (`utils/adminSeederScript.js`).
+(Brevo email; without them `sendEmail` fails fast), `AI_API_KEY`/`GEMINI_MODEL` (chatbot + reports), `CLIENT_APP_URL` (links in emails),
+`VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY`/`VAPID_SUBJECT` (web push), `FIREBASE_SERVICE_ACCOUNT` (native app push),
+document settings `COMPANY_GSTIN`, `COMPANY_LOGO_URL`, `PAYMENT_DETAILS`, `QUOTATION_TERMS`, `INVOICE_NOTE`,
+`DEFAULT_TAX_PERCENT`, `QUOTATION_VALID_DAYS`, `QUOTATION_PREFIX`/`INVOICE_PREFIX`/`RECEIPT_PREFIX`
+(multi-line values use `|` between lines), `CORS_ORIGINS` (extra origins, comma separated),
+`TRUST_PROXY` (default 1 = behind a PaaS proxy), `PORT`.
+The studio owner's account is created on first boot from `ADMIN_EMAIL`/`ADMIN_SECRET` (`utils/adminSeederScript.js`)
+and is always an owner; every other team member is invited from the Team screen.
 
 Frontend: `VITE_API_URL` (full API URL). Leave it unset in dev to use the Vite proxy.
+`VITE_NATIVE_PUSH=true` only once `android/app/google-services.json` exists (see "Push notifications").
 
 ## White-label branding (product is sold to multiple interior firms)
 
@@ -93,10 +102,30 @@ All cookie/JWT logic lives in `utils/authTokens.js`; routes use `requireRole('us
 via the `*Authentification.js` wrappers, which put the payload on `req.user` / `req.admin` / `req.worker`.
 - Any auth failure (no cookie, expired, revoked) is **401**; the frontend relies on that to redirect.
 - Logout blacklists the token (`blacklisttoken` collection, TTL 1 day).
-- Admin tokens are additionally checked against `ADMIN_EMAIL`.
+- Admin tokens must belong to an existing team member: `verifyRoleToken('admin')` loads the `admin` document on
+  every request and puts `{ _id, email, name, teamRole, isPrimaryOwner }` on `req.admin`. Removing a member ends
+  their sessions immediately; a role change applies on the next request. The `ADMIN_EMAIL` account is always an owner.
 - Emails are normalised to lowercase on create/login.
 - OTP password reset/change uses `utils/otpStore.js` (in memory, 10 min TTL, 5 attempts, one store per role).
 - Rate limits (per role, per IP, 15 min): 10 *failed* logins; 10 forgot/reset requests.
+
+**Team accounts** (`utils/teamAccess.js`) — roles and what they may do (`CAPABILITIES`):
+
+| Role | Projects | Clients/projects create+delete | Workers | Payments, spendings, invoices | Team |
+|------|----------|---------------------------------|---------|-------------------------------|------|
+| owner | all | yes | yes | yes | manage |
+| manager | all | yes | yes | yes | view |
+| designer | only where `project.team` contains them | no | sees workers on their projects | no | no |
+
+Routes guard features with `requireCapability('finance' | 'manageClients' | 'manageWorkers' | 'manageTeam' | 'allProjects')`
+and single projects with `requireProjectAccess(resolver)` — resolvers `fromRequest('body','projectId')`,
+`fromDocument(model,'params','id')`, `fromClient(...)`, `fromProjectName(...)` (put it *after* multer on multipart
+routes, the body is empty before). List endpoints narrow their queries with `await projectScope(req.admin, field)`.
+**Every new admin endpoint must use one of these**, otherwise designers see other projects. Notes are personal
+(`note.adminId`). Team management: `GET/POST /admin/team`, `PATCH /admin/team/:id` (`teamRole`, `projectIds`),
+`POST /admin/team/:id/reset-password`, `DELETE /admin/team/:id`; invitations email a temporary password, or return
+it as `temporaryPassword` when email is not configured/fails. In the app, `useAdminMe()` hides menu items and
+buttons the role can't use (the API enforces the same rules).
 
 **Ownership** — client endpoints never trust ids from the request for authorization: they resolve
 `req.user.email → user → project` and check the resource belongs to that project (approvals, task list,
@@ -107,7 +136,9 @@ must connect with `withCredentials: true` (use `createSocket` on the frontend). 
 *which* cookie to verify; identity is always derived server-side.
 - default namespace: AI chatbot for clients (`question` → `answer`), messages persisted in `chatmessage`.
 - `/dm`: client ⇄ admin chat. Clients auto-join `room:<clientId>`; only admins may `dm:join` a room.
-  `dm:message` (full message) goes to the room, `dm:notify` (summary incl. client/project name) to `admin-broadcast`.
+  `dm:message` (full message) goes to the room, `dm:notify` (summary incl. client/project name) to `admin-broadcast`
+  (owners/managers) and `team:<projectId>` (designers on that project). Designers can only join/send in conversations
+  of their projects. Listeners are attached synchronously in `connection` (async work must not delay them).
   Messages can carry `updateRef`, `approvalRef`, `ticketRef` and up to 5 image URLs (uploaded first via `POST /chat/dm/upload`).
 
 **Uploads** — multer memory storage (`config/multer.js`, 200 MB, images/videos/PDF/GLB) → `utils/cloudinary.js`:
@@ -119,6 +150,34 @@ Never build `public_id`s from `Date.now()` alone — parallel uploads collide an
 in the branded layout and sends via Brevo (`SMTP_FROM` must be a verified sender).
 It throws on failure: either `await` it inside try/catch, or call it fire-and-forget **with `.catch()`**
 (an unhandled rejection crashes Node). Side-effect emails (credentials, welcome, approval) don't block responses.
+
+**Notifications** (`utils/notify.js`) — the single place that decides who hears about what:
+`notifyClient(projectId, type, message)` (in-app notification on the project + push to the client; `type` picks the
+deep link), `notifyTeam(projectId, { title, body, url, tag })` (push to owners, managers and the project's designers),
+`notifyWorker(workerId, message)`. Use these instead of `$push`-ing into `notifications` by hand.
+
+**Push notifications** (`utils/push.js`, `routes/pushRoute.js`) — `pushsubscription` rows per device *and* role.
+Web push (browsers / installed PWA) via VAPID keys; native app push via FCM HTTP v1 (service-account JWT signed with
+`jsonwebtoken`, no Firebase SDK). `GET /push/config` (public), `POST /push/subscribe {role, subscription|token}`
+(the role's cookie proves identity), `POST /push/unsubscribe` (no login, called on logout), `POST /push/test`.
+Dead subscriptions (404/410, `UNREGISTERED`) are deleted automatically. Chat messages push only to the side that
+is not currently in the conversation. Frontend: `src/lib/push.js` + `public/sw.js` (no fetch handler — nothing is
+cached), `PushPrompt` on dashboards and `PushSettings` on profile pages (`components/common/PushControls.jsx`).
+Native push needs `VITE_NATIVE_PUSH=true` **and** `android/app/google-services.json`; without the file the app would
+crash on register, so the flag defaults to off.
+
+**Quotations & documents** — `quotation` model (line items with room, qty, unit, rate; discount; GST %; totals are
+always computed server-side in `pre('validate')`). Life cycle draft → sent → accepted | rejected; changing a sent or
+declined quotation creates a *revision* (same `number`, `revision+1`), sending it marks older ones `superseded`;
+accepted quotations are locked; sending refuses past validity dates, clients cannot accept expired ones.
+Numbers come from `utils/documentNumbers.js` (`QT/26-27/0001`, per Indian financial year, atomic `counter` docs).
+`utils/pdfDocuments.js` renders branded A4 PDFs with pdfkit: quotations (grouped by room, amount in words,
+terms, DRAFT/REVISED/DECLINED stamps) and per-installment invoices / payment receipts (receipt number issued when
+an installment is marked paid, invoice number on first download; both stored on the installment, never reused).
+Team: `/quotation/*`; client: `/quotation/my`, `/quotation/my/:id/pdf|accept|decline`; documents:
+`/payment/document/:planId/:installmentId` (finance roles), `/payment/my/document/:installmentId` (client).
+The app shows PDFs with `components/common/DocumentViewer.jsx` (credentialed fetch; Download on the web).
+An accepted quotation's "Payment plan" button opens Payments with the total pre-filled.
 
 **AI** (`config/gemini.js`, lazy client; `GEMINI_MODEL` default `gemini-3.5-flash`, retries 429/5xx and falls back to
 `GEMINI_FALLBACK_MODEL` = `gemini-flash-latest` when the main model is retired/overloaded) — `generateReply` for the chatbot (project data in the system
@@ -132,22 +191,26 @@ the admin's "Generate report" uses `force` (falls back to the last 7 days of upd
 
 ## Data model (Mongoose, `interior-backend/models`)
 
-- `user` (client), `admin`, `worker` (`assignedProjectId`, `assignedClientId`, embedded `notifications`).
+- `user` (client), `admin` (team member: `teamRole` owner | manager | designer, `lastLoginAt`), `worker`
+  (`assignedProjectId`, `assignedClientId`, embedded `notifications`).
 - `project` — **exactly one per client** (enforced in `projectCreateController`; the whole client side
   uses `projectModel.findOne({ clientId })`). `projectName` is unique and is also used as a lookup key
   (`POST /update/create` takes `projectName`). Holds embedded client `notifications[]` (`type`: update | task |
-  ticket | report | approval), specs (`squareFeet`, `totalRooms`), `designPdfUrl`, `modelGlbUrl`, `status`
-  (ongoing | completed | cancelled). Marking a project completed deletes its chat history.
+  ticket | report | approval | payment | quotation), specs (`squareFeet`, `totalRooms`), `designPdfUrl`, `modelGlbUrl`,
+  `status` (ongoing | on-hold | completed | cancelled) and `team[]` (admin ids of the designers/managers on it).
+  Marking a project completed deletes its chat history.
 - `dailyupdate` (`updateModel`) — admin-posted update: images, videos, workDone/workLeft/notes, `task`, `activeRooms`.
 - `workerupdate` — worker submission; admin reviews it in Daily Update ("use" copies photos into the form, "retake" notifies the worker).
 - `tasklist` — one per project, ordered `tasks[{ name, status, date }]`. `date` = when the task entered its
   current status and is preserved across saves; "overdue/due tasks" on the admin side means *started but not completed*.
   Only newly completed tasks notify the client. Task templates: 6 built-ins in `template.controller.js` + custom `template` docs.
 - `approval` — admin request (title, priority, images, note) → client approves/rejects once; `projectName` is denormalised.
-- `payment` — one plan per project with `installments[]` (client view: `GET /payment/my` → `/user/payments`;
-  creating a plan and marking an installment paid notify the client); `spending` — expense log (kept when a project is deleted).
+- `payment` — one plan per project with `installments[]` (+ `invoiceNumber`, `receiptNumber`; client view:
+  `GET /payment/my` → `/user/payments`; creating a plan and marking an installment paid notify the client);
+  `spending` — expense log (kept when a project is deleted).
+- `quotation` (see above), `counter` (document number sequences), `pushsubscription` (push devices per role).
 - `report` (weekly AI summary, `PublishedDate`), `comment` (= support **ticket**), `directmessage`, `chatmessage` (AI),
-  `ardesign` (GLB per project), `material`, `note` (admin todo), `blacklist`.
+  `ardesign` (GLB per project), `material`, `note` (personal todo of one team member, `adminId`), `blacklist`.
 - `design` is legacy (no routes); kept only so old data is cleaned up on delete.
 
 Deleting a project or a client goes through `utils/projectCleanup.js#deleteProjectCascade`, which removes
@@ -170,22 +233,28 @@ every related collection and Cloudinary asset and unassigns workers. Use it for 
   top-right (`AdminNavbar` / `Navbar` slide-in), background `/images/background.png` + `<Butterfly parent={ref}>`,
   split-colour title (`<h1>Re</h1><h1 className='text-white'>ports</h1>`), scrollable `main` with `max-w-3xl`.
 - **Style**: Tailwind 4 utility classes only; brand purple `#883bbc`, pinks `#F7D6F3` / `#f3a9de`;
-  icons are Remix Icon classes (`ri-*`, loaded from CDN in `index.html`); animation via `motion/react`
+  icons are Remix Icon classes (`ri-*`, bundled from the `remixicon` npm package); animation via `motion/react`
   (and GSAP for the butterflies). Mobile-first; desktop is a centred column.
 - **Heavy libraries** load only where used: `@google/model-viewer` + `three` (ARViewer: 3D preview + Android
   Scene Viewer / iOS Quick Look AR), `react-pdf` (PdfViewer — worker imported via `?url`), `recharts` (client dashboard),
   `jspdf` (report PDF download), `yet-another-react-lightbox` (gallery).
-- **Menus**: when adding a screen, register it in `App.jsx` *and* in `templates/AdminNavbar.jsx` or `templates/Navbar.jsx`.
+- **Menus**: when adding a screen, register it in `App.jsx` *and* in `templates/AdminNavbar.jsx` (with `needs:` when a
+  role permission is required) or `templates/Navbar.jsx`.
+- **New screens** can use `components/common/PageShell.jsx` (menu, background, split title, scroll column) —
+  see `AdminTeam`, `AdminQuotations`, `ClientQuotations`.
 
 ## End-to-end workflow (how the features connect)
 
+0. The owner invites the **team** (Team screen) and assigns designers to projects.
 1. Admin creates a **client** (credentials emailed) → a **project** for that client (welcome update + report created).
 2. Admin adds project specs, design **PDF** and **3D model** (Project → Additional Information) and **AR designs**.
 3. Admin builds the **task list** (from a template) and updates task statuses → client Progress/Task widgets.
 4. Admin creates a **worker** and assigns the project → worker submits daily **photos/videos**.
 5. Admin composes the **daily update** (reusing worker media, tagging task + active rooms) → client notified.
 6. Admin raises **approvals** → client approves/rejects with a note → admin notification.
-7. Admin manages the **payment plan**, marks installments paid, emails reminders; tracks spendings.
+7. The designer prices the work in a **quotation** → client accepts or requests changes (revisions) in the app.
+   The accepted total becomes the **payment plan**; installments get PDF **invoices** and, once marked paid,
+   **receipts**; reminders by email; spendings tracked.
 8. Every Monday (or on demand from Reports) an **AI weekly report** is published and emailed.
 9. Client raises **tickets** (Tickets page or dashboard "Having Issue?") and **chats** with the admin;
    updates, approvals and tickets can be referenced inside chat messages.
@@ -193,11 +262,15 @@ every related collection and Cloudinary asset and unassigns workers. Use it for 
 ## Known limitations / follow-ups
 
 - OTP store is in memory (lost on restart, single instance only).
-- The admin account is a single seeded user (no multi-admin support).
+- Push: headless-browser tests cannot receive pushes from Google's push service, so delivery to a real phone/browser
+  was verified only up to "accepted by FCM" + the service worker's display logic. Native (FCM) push is untested until a
+  Firebase project is set up.
 - Capacitor config ships `webContentsDebuggingEnabled: true`, `androidScheme: "http"` and cleartext enabled — review before a store release.
 - `npm run lint` still reports react-hooks/exhaustive-deps *warnings* for mount-only effects.
 - App-level safety nets: `ErrorBoundary` (friendly crash/offline-chunk screen) and `OfflineBanner` wrap all routes in `App.jsx`.
 - Icons come from the local `remixicon` npm package (works offline in the native app).
 - Currency is fixed to ₹ / en-IN formatting.
 - Deployment checklist per firm: Cloudinary → Settings → Security → enable "Allow delivery of PDF and ZIP files"
-  (otherwise design PDFs return 401); Brevo SMTP key + verified `SMTP_FROM` sender; run `npm run test:integration`.
+  (otherwise design PDFs return 401); Brevo SMTP key + verified `SMTP_FROM` sender; a VAPID key pair
+  (`npx web-push generate-vapid-keys`, never rotate it); document settings (`COMPANY_GSTIN`, `PAYMENT_DETAILS`,
+  `COMPANY_LOGO_URL`); optionally Firebase for native push; run `npm run test:integration`.

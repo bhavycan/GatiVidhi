@@ -13,6 +13,7 @@ const sendEmail = require("../utils/emailNotification");
 const brand = require('../config/brand');
 const { createOtpStore } = require("../utils/otpStore");
 const { signToken, setAuthCookie, clearAuthCookie, revokeToken } = require("../utils/authTokens");
+const { capabilitiesOf, projectScope, can } = require("../utils/teamAccess");
 
 const adminOtpStore = createOtpStore();
 const STALE_UPDATE_MS = 2 * 24 * 60 * 60 * 1000;
@@ -32,7 +33,8 @@ module.exports.adminLogInController = async (req, res) => {
     if (!admin) return res.status(400).send("No admin account found with this email");
     if (!(await bcrypt.compare(password, admin.password))) return res.status(400).send("Incorrect password");
 
-    setAuthCookie(res, "admin", signToken("admin", { email: admin.email }));
+    setAuthCookie(res, "admin", signToken("admin", { email: admin.email, id: String(admin._id) }));
+    adminModel.updateOne({ _id: admin._id }, { $set: { lastLoginAt: new Date() } }).catch(() => {});
     res.status(200).send("Logged in successfully");
   } catch (error) {
     console.error("[ADMIN LOGIN] Error:", error);
@@ -91,7 +93,12 @@ module.exports.adminProfileInfoController = async (req, res) => {
   try {
     const admin = await adminModel.findOne({ email: req.admin.email }).select("-password").lean();
     if (!admin) return res.status(404).send("Admin not found");
-    res.status(200).json({ admin });
+    // The frontend hides screens the role cannot use; the API enforces the same rules.
+    const teamRole = req.admin.teamRole;
+    res.status(200).json({
+      admin: { ...admin, teamRole, isPrimaryOwner: req.admin.isPrimaryOwner },
+      permissions: capabilitiesOf(req.admin),
+    });
   } catch (error) {
     console.error(error);
     res.status(500).send("Something went wrong");
@@ -146,9 +153,9 @@ module.exports.verifyAdminOtpChangePasswordController = async (req, res) => {
 
 // ── Dashboard data ──────────────────────────────────────────────────────────
 
-// Ongoing projects that have had no daily update in the last 2 days.
-const findProjectsMissingUpdates = async () => {
-  const ongoing = await projectModel.find({ status: "ongoing" }).select("_id projectName").lean();
+// Ongoing projects (that this team member works on) with no daily update in the last 2 days.
+const findProjectsMissingUpdates = async (admin) => {
+  const ongoing = await projectModel.find({ status: "ongoing", ...(await projectScope(admin, "_id")) }).select("_id projectName").lean();
   if (!ongoing.length) return [];
   const recentlyUpdated = await updateModel.distinct("projectId", {
     projectId: { $in: ongoing.map((p) => p._id) },
@@ -159,9 +166,9 @@ const findProjectsMissingUpdates = async () => {
 };
 
 // Tasks on ongoing projects that were started (date set) and are not completed yet.
-const findOpenTasks = async () => {
+const findOpenTasks = async (admin) => {
   const now = new Date();
-  const taskLists = await taskListModel.find().populate("projectId", "projectName status").lean();
+  const taskLists = await taskListModel.find(await projectScope(admin)).populate("projectId", "projectName status").lean();
   const open = [];
   taskLists.forEach((list) => {
     if (!list.projectId || list.projectId.status !== "ongoing") return;
@@ -178,8 +185,9 @@ module.exports.adminNotificationsController = async (req, res) => {
   try {
     const now = new Date();
     const notifications = [];
+    const scope = await projectScope(req.admin);
 
-    (await findOpenTasks()).forEach(({ task, project }) => {
+    (await findOpenTasks(req.admin)).forEach(({ task, project }) => {
       notifications.push({
         type: "task",
         message: `"${task.name}" is overdue`,
@@ -189,7 +197,7 @@ module.exports.adminNotificationsController = async (req, res) => {
       });
     });
 
-    (await findProjectsMissingUpdates()).forEach((project) => {
+    (await findProjectsMissingUpdates(req.admin)).forEach((project) => {
       notifications.push({
         type: "update",
         message: "No update posted in the last 2 days",
@@ -199,7 +207,7 @@ module.exports.adminNotificationsController = async (req, res) => {
     });
 
     const openTickets = await commentModel
-      .find({ resolved: false })
+      .find({ resolved: false, ...scope })
       .populate("projectId", "projectName")
       .sort({ receivedDate: -1 })
       .lean();
@@ -216,7 +224,7 @@ module.exports.adminNotificationsController = async (req, res) => {
     });
 
     const unseenResponses = await approvalModel
-      .find({ status: { $in: ["approved", "rejected"] }, adminSeen: false })
+      .find({ status: { $in: ["approved", "rejected"] }, adminSeen: false, ...scope })
       .sort({ respondedAt: -1 })
       .lean();
     unseenResponses.forEach((a) => {
@@ -230,7 +238,10 @@ module.exports.adminNotificationsController = async (req, res) => {
       });
     });
 
-    const paymentPlans = await paymentModel.find({}).populate("projectId", "projectName").lean();
+    // Overdue installments are finance information: owners and managers only.
+    const paymentPlans = can(req.admin, "finance")
+      ? await paymentModel.find({}).populate("projectId", "projectName").lean()
+      : [];
     paymentPlans.forEach((plan) => {
       plan.installments.forEach((ins) => {
         if (ins.status === "pending" && new Date(ins.dueDate) < now) {
@@ -258,7 +269,7 @@ module.exports.adminNotificationsController = async (req, res) => {
 module.exports.markNotificationsSeenController = async (req, res) => {
   try {
     await approvalModel.updateMany(
-      { status: { $in: ["approved", "rejected"] }, adminSeen: false },
+      { status: { $in: ["approved", "rejected"] }, adminSeen: false, ...(await projectScope(req.admin)) },
       { $set: { adminSeen: true } }
     );
     res.status(200).json({ message: "Marked as seen" });
@@ -270,6 +281,7 @@ module.exports.markNotificationsSeenController = async (req, res) => {
 
 module.exports.dashboardStatsController = async (req, res) => {
   try {
+    const scope = await projectScope(req.admin);
     const [
       workerUpdatesReceived,
       missingUpdates,
@@ -280,14 +292,14 @@ module.exports.dashboardStatsController = async (req, res) => {
       approvedApprovals,
       rejectedApprovals,
     ] = await Promise.all([
-      workerUpdateModel.countDocuments(),
-      findProjectsMissingUpdates(),
-      findOpenTasks(),
-      updateModel.countDocuments(),
-      reportModel.countDocuments(),
-      approvalModel.countDocuments({ status: "pending" }),
-      approvalModel.countDocuments({ status: "approved" }),
-      approvalModel.countDocuments({ status: "rejected" }),
+      workerUpdateModel.countDocuments(scope),
+      findProjectsMissingUpdates(req.admin),
+      findOpenTasks(req.admin),
+      updateModel.countDocuments(scope),
+      reportModel.countDocuments(scope),
+      approvalModel.countDocuments({ status: "pending", ...scope }),
+      approvalModel.countDocuments({ status: "approved", ...scope }),
+      approvalModel.countDocuments({ status: "rejected", ...scope }),
     ]);
 
     return res.status(200).json({

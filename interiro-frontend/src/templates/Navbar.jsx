@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import axios from "axios";
 import { API_BASE } from '../config.js'
+import { disablePushOnLogout } from '../lib/push.js'
 import { useClientMsg } from '../context/ClientMsgContext.jsx'
 import { BRAND } from '../brand.js'
 
@@ -19,6 +20,7 @@ const Navbar = ({ value }) => {
     { label: "Reports",     path: "/user/report",      icon: <svg xmlns="http://www.w3.org/2000/svg" className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M9 17v-2m3 2v-4m3 4v-6M4 20h16a1 1 0 001-1V5a1 1 0 00-1-1H4a1 1 0 00-1 1v14a1 1 0 001 1z" /></svg> },
     { label: "Chat Support", path: "/user/support",     icon: <svg xmlns="http://www.w3.org/2000/svg" className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" /></svg> },
     { label: "Gallery",     path: "/user/gallery",     icon: <svg xmlns="http://www.w3.org/2000/svg" className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg> },
+    { label: "Quotations",  path: "/user/quotations",  icon: <i className="ri-file-list-3-line text-xl"></i> },
     { label: "Payments",    path: "/user/payments",    icon: <i className="ri-money-rupee-circle-line text-xl"></i> },
     { label: "Approvals",   path: "/user/approval",    icon: <svg xmlns="http://www.w3.org/2000/svg" className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg> },
   ];
@@ -43,6 +45,7 @@ const Navbar = ({ value }) => {
   };
 
   const handleLogout = async () => {
+    await disablePushOnLogout('user');
     try {
       await axios.post(`${API_BASE}/user/logout`, {}, { withCredentials: true });
     } catch {

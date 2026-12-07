@@ -1,5 +1,9 @@
 const express = require('express');
 const adminAuthentification = require('../middlewares/adminAuthentification');
+const { workerUpdateModel } = require('../models/workerUpdateModel');
+const { requireCapability, requireProjectAccess, fromRequest, fromDocument } = require('../utils/teamAccess');
+const manageWorkers = requireCapability('manageWorkers');
+const submissionProject = requireProjectAccess(fromDocument(workerUpdateModel, 'params', 'updateId'));
 const workerAuthentification = require('../middlewares/workerAuthentification');
 const upload = require('../config/multer');
 const {
@@ -42,13 +46,13 @@ route.post('/send-otp', workerAuthentification, sendWorkerOtpController);
 route.post('/verify-change-password', workerAuthentification, verifyWorkerOtpChangePasswordController);
 
 // Admin auth
-route.post('/create', adminAuthentification, createWorkerController);
+route.post('/create', adminAuthentification, manageWorkers, createWorkerController);
 route.get('/all', adminAuthentification, getAllWorkersController);
-route.post('/assign-project', adminAuthentification, assignProjectController);
-route.post('/delete', adminAuthentification, deleteWorkerController);
-route.get('/updates/:projectId', adminAuthentification, getWorkerUpdatesForProjectController);
+route.post('/assign-project', adminAuthentification, manageWorkers, assignProjectController);
+route.post('/delete', adminAuthentification, manageWorkers, deleteWorkerController);
+route.get('/updates/:projectId', adminAuthentification, requireProjectAccess(fromRequest('params', 'projectId')), getWorkerUpdatesForProjectController);
 route.get('/recent-images', adminAuthentification, getRecentWorkerImagesController);
-route.post('/use/:updateId', adminAuthentification, useWorkerUpdateController);
-route.post('/retake/:updateId', adminAuthentification, retakeWorkerUpdateController);
+route.post('/use/:updateId', adminAuthentification, submissionProject, useWorkerUpdateController);
+route.post('/retake/:updateId', adminAuthentification, submissionProject, retakeWorkerUpdateController);
 
 module.exports = route;

@@ -20,6 +20,7 @@ const ClientApproval = lazy(() => import('./components/client/ClientApproval'))
 const ClientPayments = lazy(() => import('./components/client/ClientPayments'))
 const Chatbot = lazy(() => import('./components/client/Chatbot'))
 const ClientChat = lazy(() => import('./components/client/ClientChat'))
+const ClientQuotations = lazy(() => import('./components/client/ClientQuotations'))
 
 // Admin
 const AdminLogin = lazy(() => import('./components/admin/AdminLogin'))
@@ -39,6 +40,8 @@ const AdminPayment = lazy(() => import('./components/admin/AdminPayment'))
 const AdminAR = lazy(() => import('./components/admin/AdminAR'))
 const AdminTickets = lazy(() => import('./components/admin/AdminTickets'))
 const AdminReport = lazy(() => import('./components/admin/AdminReport'))
+const AdminQuotations = lazy(() => import('./components/admin/AdminQuotations'))
+const AdminTeam = lazy(() => import('./components/admin/AdminTeam'))
 
 // Worker
 const WorkerLogin = lazy(() => import('./worker/WorkerLogin'))
@@ -76,6 +79,7 @@ const App = () => {
                 <Route path='/user/gallery' element={<Gallery />} />
                 <Route path='/user/approval' element={<ClientApproval />} />
                 <Route path='/user/payments' element={<ClientPayments />} />
+                <Route path='/user/quotations' element={<ClientQuotations />} />
                 <Route path='/user/chat' element={<Chatbot />} />
                 <Route path='/user/support' element={<ClientChat />} />
 
@@ -97,6 +101,8 @@ const App = () => {
                 <Route path='/admin/ar' element={<AdminAR />} />
                 <Route path='/admin/tickets' element={<AdminTickets />} />
                 <Route path='/admin/report' element={<AdminReport />} />
+                <Route path='/admin/quotations' element={<AdminQuotations />} />
+                <Route path='/admin/team' element={<AdminTeam />} />
 
                 {/* Worker */}
                 <Route path='/worker/login' element={<WorkerLogin />} />

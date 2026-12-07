@@ -46,10 +46,28 @@ const verifyRoleToken = async (role, token) => {
     throw new AuthError('Session expired. Please log in again.');
   }
 
-  if (role === 'admin' && data.email?.toLowerCase() !== process.env.ADMIN_EMAIL?.toLowerCase()) {
-    throw new AuthError('You are not admin');
-  }
+  if (role === 'admin') return loadTeamMember(data);
   return data;
+};
+
+// Admin tokens belong to a team member who must still exist: removing someone from the
+// team ends their sessions immediately. The role is read fresh on every request, so a
+// role change applies without logging out. The ADMIN_EMAIL account is always an owner.
+const loadTeamMember = async (data) => {
+  const { adminModel } = require('../models/adminModel');
+  const email = String(data.email || '').toLowerCase();
+  const admin = await adminModel.findOne({ email }).select('_id name email teamRole').lean();
+  if (!admin) throw new AuthError('Your team account was removed. Please contact the studio owner.');
+  const isPrimaryOwner = email === String(process.env.ADMIN_EMAIL || '').toLowerCase();
+  return {
+    ...data,
+    _id: admin._id,
+    id: String(admin._id),
+    name: admin.name,
+    email: admin.email,
+    teamRole: isPrimaryOwner ? 'owner' : admin.teamRole || 'designer',
+    isPrimaryOwner,
+  };
 };
 
 // Blacklist a token on logout; ignore duplicates (unique index) so logout is idempotent.

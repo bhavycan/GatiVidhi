@@ -9,6 +9,9 @@ const brand = require('../config/brand');
 const { createOtpStore } = require('../utils/otpStore');
 const { splitMedia, uploadMediaFiles } = require('../utils/cloudinary');
 const { signToken, setAuthCookie, clearAuthCookie, revokeToken } = require('../utils/authTokens');
+const { notifyTeam, notifyWorker } = require('../utils/notify');
+const { removeSubscriptionsOf } = require('../utils/push');
+const { projectScope } = require('../utils/teamAccess');
 
 const workerOtpStore = createOtpStore();
 
@@ -55,8 +58,9 @@ module.exports.createWorkerController = async (req, res) => {
 
 module.exports.getAllWorkersController = async (req, res) => {
   try {
+    // Designers see the workers on their own projects.
     const workers = await workerModel
-      .find({})
+      .find(await projectScope(req.admin, 'assignedProjectId'))
       .select('-password')
       .populate('assignedProjectId', 'projectName status')
       .populate('assignedClientId', 'name');
@@ -77,17 +81,14 @@ module.exports.assignProjectController = async (req, res) => {
 
     const worker = await workerModel.findByIdAndUpdate(
       workerId,
-      {
-        assignedProjectId: projectId,
-        assignedClientId: project.clientId,
-        $push: { notifications: { message: `You have been assigned to the project "${project.projectName}".` } },
-      },
+      { assignedProjectId: projectId, assignedClientId: project.clientId },
       { new: true }
     )
       .select('-password')
       .populate('assignedProjectId', 'projectName status');
 
     if (!worker) return res.status(404).send('Worker not found');
+    await notifyWorker(worker._id, `You have been assigned to the project "${project.projectName}".`);
     res.status(200).send({ worker });
   } catch (err) {
     console.error(err);
@@ -101,6 +102,7 @@ module.exports.deleteWorkerController = async (req, res) => {
 
   try {
     await workerModel.findByIdAndDelete(id);
+    await removeSubscriptionsOf('worker', id);
     res.status(200).send('Worker deleted');
   } catch (err) {
     console.error(err);
@@ -220,6 +222,15 @@ module.exports.workerSubmitUpdateController = async (req, res) => {
       updateImages: imageUrls,
       updateVideos: videoUrls,
     });
+
+    projectModel.findById(projectId).select('projectName').lean()
+      .then((project) => notifyTeam(projectId, {
+        title: `Site photos · ${project?.projectName || 'Project'}`,
+        body: `${worker.name} sent ${imageUrls.length} photo${imageUrls.length === 1 ? '' : 's'}${videoUrls.length ? ` and ${videoUrls.length} video${videoUrls.length === 1 ? '' : 's'}` : ''}${notes ? `: ${String(notes).slice(0, 100)}` : ''}`,
+        url: '/admin/updates',
+        tag: `worker-update-${projectId}`,
+      }))
+      .catch(() => {});
 
     res.status(201).json({ update });
   } catch (err) {
@@ -342,7 +353,7 @@ module.exports.getRecentWorkerImagesController = async (req, res) => {
   try {
     const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
     const updates = await workerUpdateModel
-      .find({ updateImages: { $exists: true, $not: { $size: 0 } }, date: { $gte: since } })
+      .find({ updateImages: { $exists: true, $not: { $size: 0 } }, date: { $gte: since }, ...(await projectScope(req.admin)) })
       .populate('workerId', 'name')
       .populate('projectId', 'projectName')
       .sort({ date: -1 })
@@ -376,13 +387,7 @@ module.exports.retakeWorkerUpdateController = async (req, res) => {
     if (!update) return res.status(404).send('Update not found');
 
     if (update.workerId) {
-      await workerModel.findByIdAndUpdate(update.workerId._id, {
-        $push: {
-          notifications: {
-            message: 'Admin has requested a retake for your latest update. Please re-upload the photos.',
-          },
-        },
-      });
+      await notifyWorker(update.workerId._id, 'A retake was requested for your latest update. Please upload the photos again.');
     }
 
     res.status(200).json({ update });
