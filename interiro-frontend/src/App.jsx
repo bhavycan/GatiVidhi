@@ -43,6 +43,7 @@ const AdminTickets = lazy(() => import('./components/admin/AdminTickets'))
 const AdminReport = lazy(() => import('./components/admin/AdminReport'))
 const AdminQuotations = lazy(() => import('./components/admin/AdminQuotations'))
 const AdminTeam = lazy(() => import('./components/admin/AdminTeam'))
+const AdminAIAspiration = lazy(() => import('./components/admin/AdminAIAspiration'))
 
 // Worker
 const WorkerLogin = lazy(() => import('./worker/WorkerLogin'))
@@ -105,6 +106,7 @@ const App = () => {
                 <Route path='/admin/report' element={<AdminReport />} />
                 <Route path='/admin/quotations' element={<AdminQuotations />} />
                 <Route path='/admin/team' element={<AdminTeam />} />
+                <Route path='/admin/ai-aspiration' element={<AdminAIAspiration />} />
 
                 {/* Worker */}
                 <Route path='/worker/login' element={<WorkerLogin />} />

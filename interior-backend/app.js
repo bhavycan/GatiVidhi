@@ -33,6 +33,7 @@ const paymentRoute = require('./routes/paymentRoute');
 const arRoute = require('./routes/arRoute');
 const pushRoute = require('./routes/pushRoute');
 const quotationRoute = require('./routes/quotationRoute');
+const aiImageRoute = require('./routes/aiImageRoute');
 
 const app = express();
 const server = http.createServer(app);
@@ -54,6 +55,8 @@ connectSocket(io);
 emailCron.start();
 
 app.use(cors({ origin: ORIGINS, credentials: true }));
+// AI Aspiration sends generated pictures back as base64 when saving them.
+app.use('/ai-image', express.json({ limit: '12mb' }));
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
@@ -70,6 +73,9 @@ for (const role of ['user', 'admin', 'worker']) {
   app.use(`/${role}/forgot-password`, passwordResetLimiter);
   app.use(`/${role}/reset-password`, passwordResetLimiter);
 }
+
+// Image generation costs money per picture: cap it per IP.
+app.use('/ai-image/generate', limiter(30, 'Too many images generated, please try again after 15 minutes'));
 
 app.get('/', (req, res) => res.send('GatiVidhi API is running'));
 app.get('/health', (req, res) => res.json({ ok: true, uptime: process.uptime() }));
@@ -91,6 +97,7 @@ app.use('/payment', paymentRoute);
 app.use('/ar', arRoute);
 app.use('/push', pushRoute);
 app.use('/quotation', quotationRoute);
+app.use('/ai-image', aiImageRoute);
 
 app.use((req, res) => res.status(404).send('Not found'));
 

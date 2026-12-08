@@ -35,6 +35,7 @@ const AdminNavbar = ({ value }) => {
     { label: "Approvals", icon: "ri-checkbox-circle-line",  path: "/admin/approval" },
     { label: "Payments",  icon: "ri-money-rupee-circle-line", path: "/admin/payments", needs: "finance" },
     { label: "AR Designs", icon: "ri-box-3-line", path: "/admin/ar" },
+    { label: "AI Aspiration", icon: "ri-magic-line", path: "/admin/ai-aspiration" },
     { label: "Team",      icon: "ri-team-line",             path: "/admin/team", needs: "allProjects" },
   ].filter((item) => !item.needs || permissions[item.needs]);
 

@@ -78,7 +78,7 @@ of `ADMIN_EMAIL`; uploads are deleted and verified gone. Before finishing a chan
 Required (server exits with a clear message if missing): `MONGOURL`, `ADMIN_EMAIL`, `ADMIN_SECRET`,
 `USER_JWT_SECRET`, `ADMIN_JWT_SECRET`, `WORKER_JWT_SECRET`.
 Optional — features degrade with a warning: `CLOUDINARY_*` (uploads), `SMTP_USER`/`SMTP_PASS_KEY`/`SMTP_FROM`
-(Brevo email; without them `sendEmail` fails fast), `AI_API_KEY`/`GEMINI_MODEL` (chatbot + reports), `CLIENT_APP_URL` (links in emails),
+(Brevo email; without them `sendEmail` fails fast), `AI_API_KEY`/`GEMINI_MODEL` (chatbot + reports), `GEMINI_IMAGE_MODEL`/`GEMINI_IMAGE_FALLBACK_MODEL` (AI Aspiration), `CLIENT_APP_URL` (links in emails),
 `VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY`/`VAPID_SUBJECT` (web push), `FIREBASE_SERVICE_ACCOUNT` (native app push),
 document settings `COMPANY_GSTIN`, `COMPANY_LOGO_URL`, `PAYMENT_DETAILS`, `QUOTATION_TERMS`, `INVOICE_NOTE`,
 `DEFAULT_TAX_PERCENT`, `QUOTATION_VALID_DAYS`, `QUOTATION_PREFIX`/`INVOICE_PREFIX`/`RECEIPT_PREFIX`
@@ -194,6 +194,15 @@ prompt, last 6 turns of history) and `generateReport`. `utils/aiReportGeneration
 and notifies the client. The cron runs without `force` (once per ISO week, only if there were updates);
 the admin's "Generate report" uses `force` (falls back to the last 7 days of updates).
 
+**AI Aspiration** (`/ai-image`, `controllers/aiImage.controller.js`, page `/admin/ai-aspiration`) — firm-wide library of
+AI interior images. `POST /ai-image/generate {prompt, category, style, baseImageId?}` returns a base64 preview only
+(`generateInteriorImage` in `config/gemini.js`, `GEMINI_IMAGE_MODEL` → `GEMINI_IMAGE_FALLBACK_MODEL`; with `baseImageId`
+it edits that image); `POST /ai-image` saves it to Cloudinary (`gatividhi/ai-aspiration`) with a category from
+`AI_IMAGE_CATEGORIES`; `PATCH /ai-image/:id` (title, category, prompt, or a new `image`), `DELETE /ai-image/:id`.
+Every team role may view, generate and save; owners/managers manage every image, designers only their own.
+`/ai-image` has a 12 MB JSON limit (base64 images) and `/generate` is rate limited (30 per 15 min per IP).
+Image models need billing on the Gemini key: on the Free Tier the quota is 0 (`isNoQuota`), which `/generate` reports as 503.
+
 **Errors** — controllers answer with plain text (`res.send('…')`) or `{ message }`; the frontend's
 `errorMessage(err)` handles both. Multer errors become 400s in the global error handler.
 
@@ -218,7 +227,7 @@ the admin's "Generate report" uses `force` (falls back to the last 7 days of upd
   `spending` — expense log (kept when a project is deleted).
 - `quotation` (see above), `counter` (document number sequences), `pushsubscription` (push devices per role).
 - `report` (weekly AI summary, `PublishedDate`), `comment` (= support **ticket**), `directmessage`, `chatmessage` (AI),
-  `ardesign` (GLB per project), `material`, `note` (personal todo of one team member, `adminId`), `blacklist`.
+  `ardesign` (GLB per project), `aiimage` (AI Aspiration library: title, category, prompt, style, imageUrl, createdBy), `material`, `note` (personal todo of one team member, `adminId`), `blacklist`.
 - `design` is legacy (no routes); kept only so old data is cleaned up on delete.
 
 Deleting a project or a client goes through `utils/projectCleanup.js#deleteProjectCascade`, which removes
@@ -255,6 +264,8 @@ every related collection and Cloudinary asset and unassigns workers. Use it for 
   every client screen (`STEPS`: route + explanation, optional `target` selector that gets a pulsing ring). The dashboard's
   `DemoWelcome` offers it once, as a notification, until the client starts or dismisses it (`user.tourSeenAt`, set by
   `POST /user/tour-seen`, plus a localStorage flag). When adding a client screen, add a step for it.
+- Pickers can use `components/common/AnimatedDropdown.jsx` (the app's own dropdown) instead of a native `<select>`,
+  which opens the phone's system picker.
 - **New screens** can use `components/common/PageShell.jsx` (menu, background, split title, scroll column) —
   see `AdminTeam`, `AdminQuotations`, `ClientQuotations`.
 
