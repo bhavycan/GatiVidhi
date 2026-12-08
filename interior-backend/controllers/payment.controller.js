@@ -7,7 +7,8 @@ const sendEmail = require('../utils/emailNotification');
 const brand = require('../config/brand');
 const { notifyClient } = require('../utils/notify');
 const { nextDocumentNumber } = require('../utils/documentNumbers');
-const { renderInstallmentPdf, sendPdf } = require('../utils/pdfDocuments');
+const { describeInstallment } = require('../utils/pdfDocuments');
+const { documentFormat, sendDocument } = require('../utils/officeDocuments');
 
 const formatINR = (amount) => `₹${Number(amount || 0).toLocaleString('en-IN')}`;
 
@@ -318,40 +319,42 @@ const issueDocumentNumber = async (plan, installment) => {
   else installment[field] = (await paymentModel.findById(plan._id).lean()).installments.find((i) => String(i._id) === String(installment._id))?.[field];
 };
 
-const installmentPdf = async (res, plan, installment) => {
+const installmentDocument = async (res, plan, installment, format) => {
   await issueDocumentNumber(plan, installment);
   const project = await projectModel.findById(plan.projectId).select('projectName clientId').lean();
   const client = project ? await userModel.findById(project.clientId).select('name email phone').lean() : null;
-  const buffer = await renderInstallmentPdf({ plan, installment, project, client });
-  const kind = installment.status === 'paid' ? 'Receipt' : 'Invoice';
-  sendPdf(res, buffer, `${kind}-${installment.status === 'paid' ? installment.receiptNumber : installment.invoiceNumber}.pdf`);
+  await sendDocument(res, describeInstallment({ plan, installment, project, client }), format);
 };
 
-// GET /payment/document/:planId/:installmentId — team (finance roles)
+// GET /payment/document/:planId/:installmentId[?format=pdf|xlsx|docx] — team (finance roles)
 module.exports.installmentDocumentController = async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.planId)) return res.status(404).send('Installment not found');
+  const format = documentFormat(req.query.format);
+  if (!format) return res.status(400).send('Unknown format — use pdf, xlsx or docx');
   try {
     const plan = await paymentModel.findById(req.params.planId).lean();
     const installment = plan?.installments.find((i) => String(i._id) === req.params.installmentId);
     if (!installment) return res.status(404).send('Installment not found');
-    await installmentPdf(res, plan, installment);
+    await installmentDocument(res, plan, installment, format);
   } catch (err) {
     console.error('[PAYMENT DOCUMENT]', err);
-    res.status(500).send('Could not create the PDF');
+    res.status(500).send('Could not create the document');
   }
 };
 
-// GET /payment/my/document/:installmentId — client: invoice or receipt for their own installment
+// GET /payment/my/document/:installmentId[?format=pdf|xlsx|docx] — client: invoice or receipt for their own installment
 module.exports.myInstallmentDocumentController = async (req, res) => {
+  const format = documentFormat(req.query.format);
+  if (!format) return res.status(400).send('Unknown format — use pdf, xlsx or docx');
   try {
     const user = await userModel.findOne({ email: req.user.email }).select('_id').lean();
     const project = user ? await projectModel.findOne({ clientId: user._id }).select('_id').lean() : null;
     const plan = project ? await paymentModel.findOne({ projectId: project._id }).lean() : null;
     const installment = plan?.installments.find((i) => String(i._id) === req.params.installmentId);
     if (!installment) return res.status(404).send('Installment not found');
-    await installmentPdf(res, plan, installment);
+    await installmentDocument(res, plan, installment, format);
   } catch (err) {
     console.error('[PAYMENT MY DOCUMENT]', err);
-    res.status(500).send('Could not create the PDF');
+    res.status(500).send('Could not create the document');
   }
 };

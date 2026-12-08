@@ -1,6 +1,6 @@
 const express = require('express');
 const requireRole = require('../middlewares/requireRole');
-const { pushConfigController, subscribeController, unsubscribeController, testPushController } = require('../controllers/push.controller');
+const { pushConfigController, subscribeController, unsubscribeController, testPushController, pushSeenController } = require('../controllers/push.controller');
 
 const route = express.Router();
 
@@ -16,5 +16,6 @@ route.get('/config', pushConfigController);
 route.post('/subscribe', roleFromBody, subscribeController);
 route.post('/unsubscribe', unsubscribeController);
 route.post('/test', roleFromBody, testPushController);
+route.post('/seen', roleFromBody, pushSeenController);
 
 module.exports = route;

@@ -4,6 +4,7 @@ const { Schema } = mongoose;
 
 const workerSchema = new Schema({
   name: { type: String, required: true },
+  avatarUrl: { type: String, default: null }, // profile photo (utils/avatar.js)
   email: { type: String, required: true, unique: true, lowercase: true },
   password: { type: String, required: true },
   adminId: { type: String, default: null },
@@ -14,6 +15,7 @@ const workerSchema = new Schema({
   notes: { type: String },
   notifications: [{
     message: { type: String, required: true },
+    tag: { type: String }, // same tag as the push sent with it (utils/notify.js)
     createdAt: { type: Date, default: Date.now },
     read: { type: Boolean, default: false },
   }],

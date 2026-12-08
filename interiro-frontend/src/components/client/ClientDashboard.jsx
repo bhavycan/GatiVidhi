@@ -18,6 +18,8 @@ import axios from 'axios';
 import { useNavigate } from 'react-router-dom';
 import { API_BASE } from '../../config.js'
 import { PushPrompt } from '../common/PushControls.jsx'
+import { onNotificationsChanged } from '../../lib/push.js'
+import { Avatar } from '../common/Avatar.jsx'
 import { DemoWelcome } from '../../context/DemoTourContext.jsx'
 
 
@@ -64,6 +66,8 @@ const { showPopcard, popcard } = usePopcard();
     useEffect(()=>{
             fetchProfile()
             fetchNotifCount()
+            // A push arrived or the app came back to the foreground: refresh the bell.
+            return onNotificationsChanged(fetchNotifCount)
     },[])
 
     const parent = useRef(null)
@@ -117,7 +121,10 @@ const { showPopcard, popcard } = usePopcard();
         <div className='max-w-3xl w-full mx-auto flex flex-col flex-1 overflow-hidden'>
 
           <header className='shrink-0'>
-            <div className="title w-full text-4xl md:text-5xl font-semibold tracking-tight mt-[6%] flex gap-[3%]">
+            <div className="title w-full text-4xl md:text-5xl font-semibold tracking-tight mt-[6%] flex items-center gap-[3%]">
+              <button onClick={() => navigate('/user/account')} aria-label='My profile' className='shrink-0 rounded-full active:scale-95 transition-transform'>
+                <Avatar url={userinfo?.avatarUrl} name={userinfo?.name} size={44} />
+              </button>
               <h1>Hi</h1>
               <h1 className='text-white'>{userinfo?.name} <span className='inline-block text-black'>!</span></h1>
             </div>

@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import axios from "axios";
 import { API_BASE } from '../config.js'
 import { disablePushOnLogout } from '../lib/push.js'
+import { onBack } from '../lib/backButton.js'
 import { useClientMsg } from '../context/ClientMsgContext.jsx'
 import { BRAND } from '../brand.js'
 import { useDemoTour } from '../context/DemoTourContext.jsx'
@@ -12,6 +13,9 @@ const Navbar = ({ value }) => {
   const { setOpen } = value;
   const navigate = useNavigate();
   const { count: msgCount } = useClientMsg()
+
+  // Android back closes the menu first.
+  useEffect(() => onBack(() => { setOpen(false); return true; }), [setOpen]);
   const { startTour } = useDemoTour()
 
   const menuItems = [

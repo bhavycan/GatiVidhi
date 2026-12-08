@@ -62,12 +62,38 @@ const Generating = ({ label = 'Creating your design…' }) => (
   </div>
 )
 
+// A phone photo of the empty space → JPEG data URL, longest side 1536 px (well under the 8 MB limit).
+const photoToDataUrl = async (file) => {
+  const bitmap = await createImageBitmap(file)
+  const scale = Math.min(1, 1536 / Math.max(bitmap.width, bitmap.height))
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.round(bitmap.width * scale)
+  canvas.height = Math.round(bitmap.height * scale)
+  canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+  bitmap.close?.()
+  return canvas.toDataURL('image/jpeg', 0.85)
+}
+
 const Generator = ({ categories, aiEnabled, notify, onSaved }) => {
   const [category, setCategory] = useState('Mandir / Pooja room')
   const [style, setStyle] = useState('')
   const [prompt, setPrompt] = useState('')
+  const [spacePhoto, setSpacePhoto] = useState(null) // optional data URL of the empty space
   const [busy, setBusy] = useState('')
-  const [result, setResult] = useState(null) // { image, prompt, style, category }
+  const [result, setResult] = useState(null) // { image, prompt, style, category, spacePhoto }
+  const photoInput = useRef(null)
+
+  const pickSpacePhoto = async (event) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    if (!file.type.startsWith('image/')) return notify('Choose a photo (JPEG, PNG or WebP)', false)
+    try {
+      setSpacePhoto(await photoToDataUrl(file))
+    } catch {
+      notify('Could not read that photo. Try another one.', false)
+    }
+  }
   const [saveCategory, setSaveCategory] = useState('')
   const [title, setTitle] = useState('')
 
@@ -75,8 +101,8 @@ const Generator = ({ categories, aiEnabled, notify, onSaved }) => {
     if (prompt.trim().length < 3) return notify('Describe the design you want', false)
     setBusy('generate')
     try {
-      const { data } = await axios.post(`${API_BASE}/ai-image/generate`, { prompt, category, style })
-      setResult({ image: data.image, prompt: prompt.trim(), style, category })
+      const { data } = await axios.post(`${API_BASE}/ai-image/generate`, { prompt, category, style, ...(spacePhoto ? { spaceImage: spacePhoto } : {}) })
+      setResult({ image: data.image, prompt: prompt.trim(), style, category, spacePhoto })
       setSaveCategory(category)
       setTitle((t) => t || prompt.trim().slice(0, 60))
     } catch (e) {
@@ -98,6 +124,7 @@ const Generator = ({ categories, aiEnabled, notify, onSaved }) => {
       setResult(null)
       setTitle('')
       setPrompt('')
+      setSpacePhoto(null)
     } catch (e) {
       notify(errorMessage(e, 'Could not save the image'), false)
     } finally {
@@ -124,6 +151,30 @@ const Generator = ({ categories, aiEnabled, notify, onSaved }) => {
       <div>
         <p className='text-xs font-bold opacity-60 mb-1'>Space</p>
         <AnimatedDropdown label='Choose a space' options={categories} selected={category} onSelect={setCategory} scrollable />
+      </div>
+
+      <div>
+        <p className='text-xs font-bold opacity-60 mb-1'>Photo of the space (optional)</p>
+        <input ref={photoInput} type='file' accept='image/*' className='hidden' onChange={pickSpacePhoto} />
+        {spacePhoto ? (
+          <div className='flex items-center gap-3 rounded-xl bg-white/70 border border-[#883bbc]/20 p-2'>
+            <img src={spacePhoto} alt='The space to design' className='w-20 h-16 rounded-lg object-cover border border-white shrink-0' />
+            <p className='flex-1 text-xs font-semibold leading-4 opacity-70'>AI will design this exact space, keeping its walls, windows and angle.</p>
+            <div className='flex flex-col gap-1 shrink-0'>
+              <button type='button' onClick={() => photoInput.current?.click()} disabled={Boolean(busy)} className='text-xs font-bold text-[#883bbc] px-2 py-1'>Change</button>
+              <button type='button' onClick={() => setSpacePhoto(null)} disabled={Boolean(busy)} className='text-xs font-bold text-red-500 px-2 py-1'>Remove</button>
+            </div>
+          </div>
+        ) : (
+          <button type='button' onClick={() => photoInput.current?.click()} disabled={Boolean(busy)}
+            className='w-full rounded-xl border-2 border-dashed border-[#883bbc]/35 bg-white/50 px-3 py-3 flex items-center gap-3 text-left active:scale-[0.99] transition-transform'>
+            <span className='w-9 h-9 rounded-full bg-[#F7D6F3] text-[#883bbc] flex items-center justify-center shrink-0'><i className='ri-camera-line text-lg'></i></span>
+            <span className='leading-4'>
+              <span className='block text-sm font-bold text-[#883bbc]'>Add a photo of the empty space</span>
+              <span className='block text-xs font-semibold opacity-60 mt-0.5'>Design the client's real room. Skip it to imagine one from scratch.</span>
+            </span>
+          </button>
+        )}
       </div>
 
       <div>
@@ -164,7 +215,15 @@ const Generator = ({ categories, aiEnabled, notify, onSaved }) => {
 
       {result && busy !== 'generate' && (
         <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className='flex flex-col gap-3'>
-          <img src={result.image} alt={result.prompt} className='w-full rounded-xl border border-white shadow-lg' />
+          <div className='relative'>
+            <img src={result.image} alt={result.prompt} className='w-full rounded-xl border border-white shadow-lg' />
+            {result.spacePhoto && (
+              <figure className='absolute left-2 bottom-2 w-24 rounded-lg overflow-hidden border-2 border-white shadow-md bg-white'>
+                <img src={result.spacePhoto} alt='The space before' className='w-full h-16 object-cover' />
+                <figcaption className='text-[10px] font-bold text-center py-0.5'>Before</figcaption>
+              </figure>
+            )}
+          </div>
           <div className='rounded-xl bg-white/70 border border-[#883bbc]/15 px-3 py-3 flex flex-col gap-2'>
             <p className='font-bold text-sm'>Save to the library</p>
             <div>

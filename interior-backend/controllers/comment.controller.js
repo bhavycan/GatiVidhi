@@ -26,6 +26,7 @@ module.exports.createCommentController = async (req, res) => {
       body: `${user.name}: ${comment.note.slice(0, 140)}`,
       url: '/admin/tickets',
       tag: `ticket-${comment._id}`,
+      inApp: false, // listed in the admin panel as an open ticket
     });
 
     console.log(`[TICKET CREATED] user: "${user.email}" | name: "${user.name}" | project: "${project.projectName}" | priority: "${priorityLevel || 'medium'}" | ticketId: ${comment._id}`);

@@ -5,7 +5,8 @@ import axios from 'axios'
 import AdminNavbar from '../../templates/AdminNavbar'
 import { API_BASE } from '../../config.js'
 import { PushSettings } from '../common/PushControls.jsx'
-import { ROLE_LABELS } from '../../lib/adminMe.js'
+import { ROLE_LABELS, loadAdminMe } from '../../lib/adminMe.js'
+import { AvatarPicker } from '../common/Avatar.jsx'
 
 const Field = ({ icon, label, value, editing, name, onChange, disabled = false }) => (
   <div className='w-full'>
@@ -158,9 +159,8 @@ const AdminProfile = () => {
             </div>
             <div className='w-full flex items-center mt-[4%] pb-4 border-b-2 border-white justify-between'>
               <div className='flex items-center gap-3'>
-                <div className='w-12 h-12 rounded-full bg-[#f3a9de] border-2 border-[#883bbc] flex items-center justify-center shrink-0'>
-                  <i className='ri-shield-user-line text-2xl text-[#883bbc]'></i>
-                </div>
+                <AvatarPicker role='admin' url={admin.avatarUrl} name={admin.name} size={60}
+                  onChange={(avatarUrl) => { setAdmin(prev => ({ ...prev, avatarUrl })); loadAdminMe(true).catch(() => {}) }} />
                 <div>
                   <p className='font-bold text-base leading-tight'>{admin.name || '—'}</p>
                   <p className='text-xs text-white opacity-70 font-medium'>{admin.email}</p>

@@ -6,6 +6,7 @@ import { API_BASE } from '../config.js'
 import { disablePushOnLogout } from '../lib/push.js'
 import moment from 'moment'
 import { PushSettings } from '../components/common/PushControls.jsx'
+import { AvatarPicker } from '../components/common/Avatar.jsx'
 
 const Field = ({ icon, label, value, editing, onChange, disabled = false }) => (
   <div className='w-full'>
@@ -143,6 +144,14 @@ const WorkerProfile = () => {
             </div>
             <div className='subtitle w-full font-semibold mt-[1%] text-md opacity-70 leading-5 pl-[1%]'>
               <h4>Manage your profile & security</h4>
+            </div>
+            <div className='flex items-center gap-3 mt-[4%]'>
+              <AvatarPicker role='worker' url={worker.avatarUrl} name={worker.name} size={60}
+                onChange={(avatarUrl) => setWorker(prev => ({ ...prev, avatarUrl }))} />
+              <div className='min-w-0'>
+                <p className='font-bold text-base leading-tight truncate'>{worker.name || '—'}</p>
+                <p className='text-xs text-white opacity-70 font-medium truncate'>{worker.email}</p>
+              </div>
             </div>
             <div className='w-full flex items-center mt-[3%] pb-4 border-b-2 border-white justify-between'>
               <div className='backdrop-blur-3xl px-2 py-2 bg-white/20 rounded-md leading-5 font-bold'>

@@ -69,9 +69,19 @@ const pickImage = (response) => {
 // Interior visualisation for the AI Aspiration library. `baseImage` ({ data, mimeType },
 // base64) turns it into an edit of that picture instead of a new one.
 // Returns { data (base64), mimeType }.
-const generateInteriorImage = async ({ prompt, category, style, baseImage }) => {
+// baseImage: a saved design to edit. spaceImage: a photo of the client's empty / unfinished space
+// to design (keeps its architecture and camera angle). Without either, the image is made from text.
+const generateInteriorImage = async ({ prompt, category, style, baseImage, spaceImage }) => {
   const instruction = baseImage
     ? `Edit this interior design image as follows: ${prompt}. Keep the rest of the space, the camera angle and the lighting the same unless asked otherwise. Photorealistic, no text, no watermark, no people.`
+    : spaceImage
+    ? [
+        `This photo shows an empty or unfinished space in an Indian home. Design and furnish this exact space${category ? ` as a ${category.toLowerCase()}` : ''}, as ${brand.companyName} would.`,
+        `What to make: ${prompt}.`,
+        style ? `Design style: ${style}.` : '',
+        "Keep the room's architecture exactly as in the photo: the same walls, windows, doors, columns, beams, ceiling height and floor area, and the same camera position, angle and perspective. Add the finishes, furniture, lighting and decor on top of it.",
+        'Photorealistic result, realistic materials and textures, natural lighting. No text, no watermark, no people.',
+      ].filter(Boolean).join(' ')
     : [
         `A photorealistic interior design visualisation of ${category ? `a ${category.toLowerCase()}` : 'a space'} in an Indian home, designed by ${brand.companyName}.`,
         prompt,
@@ -80,7 +90,8 @@ const generateInteriorImage = async ({ prompt, category, style, baseImage }) => 
       ].filter(Boolean).join(' ');
 
   const parts = [{ text: instruction }];
-  if (baseImage) parts.unshift({ inlineData: { data: baseImage.data, mimeType: baseImage.mimeType } });
+  const source = baseImage || spaceImage;
+  if (source) parts.unshift({ inlineData: { data: source.data, mimeType: source.mimeType } });
 
   return generateWithRetry(
     { contents: [{ role: 'user', parts }], config: { responseModalities: ['TEXT', 'IMAGE'] } },

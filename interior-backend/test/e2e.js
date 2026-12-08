@@ -7,6 +7,7 @@ const mongoose = require('mongoose');
 const bcrypt = require('bcrypt');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 const webpush = require('web-push');
+const ExcelJS = require('exceljs');
 const { createReporter, startServer, createAgent, connectSocket, waitForEvent, createPushService, sleep } = require('./helpers');
 
 const PORT = 3999;
@@ -47,6 +48,22 @@ const { ObjectId } = mongoose.Types;
   const admin = createAgent(BASE), c1 = createAgent(BASE), c2 = createAgent(BASE), anon = createAgent(BASE), worker = createAgent(BASE);
   const designer = createAgent(BASE), manager = createAgent(BASE);
   const isPdf = async (res) => res.status === 200 && res.headers.get('content-type') === 'application/pdf' && Buffer.from(await res.arrayBuffer()).subarray(0, 4).toString() === '%PDF';
+  // Excel/Word exports: right type, downloaded as an attachment, a real zip (OOXML) file.
+  const OFFICE_TYPES = { xlsx: 'spreadsheetml.sheet', docx: 'wordprocessingml.document' };
+  const officeFile = async (res, ext) => {
+    if (res.status !== 200 || !String(res.headers.get('content-type')).includes(OFFICE_TYPES[ext])) return null;
+    if (!new RegExp(`attachment; filename="[A-Za-z0-9._-]+\.${ext}"`).test(res.headers.get('content-disposition'))) return null;
+    const buffer = Buffer.from(await res.arrayBuffer());
+    return buffer.subarray(0, 2).toString() === 'PK' ? buffer : null;
+  };
+  // Every numeric cell of the first sheet (amounts stay real numbers in the Excel export).
+  const xlsxNumbers = async (buffer) => {
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(buffer);
+    const numbers = [];
+    workbook.worksheets[0].eachRow((row) => row.eachCell((cell) => { if (typeof cell.value === 'number') numbers.push(cell.value); }));
+    return numbers;
+  };
 
   try {
     section('Basics & auth');
@@ -189,6 +206,17 @@ const { ObjectId } = mongoose.Types;
     wf.append('projectId', betaId);
     check('worker cannot post to unassigned project', (await worker.postForm('/worker/update', wf)).status === 403);
 
+    section('Profile photos');
+    const photoForm = (type, name, bytes = 10) => { const f = new FormData(); f.append('avatar', new Blob([Buffer.alloc(bytes)], { type }), name); return f; };
+    check('photo upload needs a login', (await anon.postForm('/user/avatar', photoForm('image/png', 'a.png'))).status === 401);
+    check('photo is required', (await c1.postForm('/user/avatar', new FormData())).status === 400);
+    check('only images are accepted', (await worker.postForm('/worker/avatar', photoForm('application/pdf', 'a.pdf'))).status === 400);
+    check('photos over 5 MB are refused', (await admin.postForm('/admin/avatar', photoForm('image/jpeg', 'big.jpg', 5 * 1024 * 1024 + 1))).status === 400);
+    await db.collection('users').updateOne({ email: 'client.one@test.com' }, { $set: { avatarUrl: 'https://example.com/old.png' } });
+    check('profile returns the photo', (await c1.get('/user/profile')).data.user?.avatarUrl === 'https://example.com/old.png');
+    check('photo removed', (await c1.del('/user/avatar')).status === 200 && (await c1.get('/user/profile')).data.user?.avatarUrl === null);
+    check('team and worker profiles include the field', (await admin.get('/admin/profile-info')).data.admin?.avatarUrl === null && (await worker.get('/worker/profile')).data.worker?.avatarUrl === null);
+
     section('Team accounts');
     const ownerProfile = (await admin.get('/admin/profile-info')).data;
     check('seeded admin is the owner', ownerProfile.admin?.teamRole === 'owner' && ownerProfile.permissions?.manageTeam === true, JSON.stringify(ownerProfile));
@@ -240,6 +268,9 @@ const { ObjectId } = mongoose.Types;
     check('team lists the library with its categories', lib.status === 200 && Array.isArray(lib.data.images) && lib.data.categories?.includes('Mandir / Pooja room') && lib.data.aiEnabled === false, JSON.stringify(lib.data));
     check('clients cannot open the library', (await c1.get('/ai-image')).status === 401);
     check('generate needs a description', (await admin.post('/ai-image/generate', { prompt: '' })).status === 400);
+    check('photo of the space must be an image', (await admin.post('/ai-image/generate', { prompt: 'Modular kitchen', spaceImage: 'data:text/html;base64,PGI+' })).status === 400);
+    check('photo of the space or a saved image, not both', (await admin.post('/ai-image/generate', { prompt: 'Modular kitchen', spaceImage: tinyPng, baseImageId: '64b000000000000000000000' })).status === 400);
+    check('a valid photo of the space is accepted (then 503 without AI_API_KEY)', (await admin.post('/ai-image/generate', { prompt: 'Modular kitchen', spaceImage: tinyPng })).status === 503);
     check('generate without AI_API_KEY → 503', (await admin.post('/ai-image/generate', { prompt: 'White marble mandir', category: 'Mandir / Pooja room' })).status === 503);
     check('save needs a real image', (await admin.post('/ai-image', { image: 'data:text/html;base64,PGI+', category: 'Kitchen' })).status === 400);
     check('save needs a known category', (await admin.post('/ai-image', { image: tinyPng, category: 'Garage' })).status === 400);
@@ -286,7 +317,7 @@ const { ObjectId } = mongoose.Types;
     check('designer subscribes', (await designer.post('/push/subscribe', { role: 'admin', subscription: push.subscription('designer') })).status === 200);
     check('worker subscribes', (await worker.post('/push/subscribe', { role: 'worker', subscription: push.subscription('worker') })).status === 200);
     check('test push reaches the device', (await c1.post('/push/test', { role: 'user' })).data?.delivered === 1);
-    check('…and decrypts to the message', Boolean(await push.waitForPush('client1', (p) => p.tag === 'test')));
+    check('…and decrypts to the message', Boolean(await push.waitForPush('client1', (p) => p.tag === 'user:test')));
     await c1.post('/comment/create', { note: 'Paint is peeling', priorityLevel: 'high' });
     check('client ticket → owner push', Boolean(await push.waitForPush('owner', (p) => /ticket/i.test(p.title) && p.url === '/admin/tickets')));
     check('client ticket → designer on the project gets it too', Boolean(await push.waitForPush('designer', (p) => /ticket/i.test(p.title))));
@@ -323,6 +354,11 @@ const { ObjectId } = mongoose.Types;
     const edited = await designer.put(`/quotation/${q._id}`, { items: [{ ...qItems[0], quantity: 3 }, qItems[1]] });
     check('editing a draft recalculates', edited.data.quotation?.subtotal === 180000, JSON.stringify(edited.data));
     check('team quotation PDF', await isPdf(await designer.raw(`/quotation/${q._id}/pdf`)));
+    const qXlsx = await officeFile(await designer.raw(`/quotation/${q._id}/pdf?format=xlsx`), 'xlsx');
+    const qNumbers = qXlsx ? await xlsxNumbers(qXlsx) : [];
+    check('quotation as Excel, with real numbers (rate, total)', qNumbers.includes(10000) && qNumbers.includes(edited.data.quotation?.total), JSON.stringify(qNumbers));
+    check('quotation as Word', Boolean(await officeFile(await designer.raw(`/quotation/${q._id}/pdf?format=docx`), 'docx')));
+    check('unknown export format → 400', (await designer.raw(`/quotation/${q._id}/pdf?format=exe`)).status === 400);
     check('send to client', (await designer.post(`/quotation/${q._id}/send`, {})).status === 200);
     check('client pushed about the quotation', Boolean(await push.waitForPush('client1b', (p) => p.url === '/user/quotations')));
     const myQ = (await c1.get('/quotation/my')).data.quotations || [];
@@ -345,6 +381,8 @@ const { ObjectId } = mongoose.Types;
     check('cannot respond twice', (await c1.post(`/quotation/my/${rev.data.quotation._id}/accept`, {})).status === 400);
     check('accepted quotations cannot be deleted or revised', (await designer.del(`/quotation/${rev.data.quotation._id}`)).status === 400 && (await designer.post(`/quotation/${rev.data.quotation._id}/revise`, {})).status === 400);
     check('client quotation PDF', await isPdf(await c1.raw(`/quotation/my/${rev.data.quotation._id}/pdf`)));
+    check('client quotation as Excel and Word', Boolean(await officeFile(await c1.raw(`/quotation/my/${rev.data.quotation._id}/pdf?format=xlsx`), 'xlsx'))
+      && Boolean(await officeFile(await c1.raw(`/quotation/my/${rev.data.quotation._id}/pdf?format=docx`), 'docx')));
     check("other clients cannot download it", (await c2.raw(`/quotation/my/${rev.data.quotation._id}/pdf`)).status === 404);
     const q2 = await admin.post('/quotation', { projectId: betaId, title: 'Wardrobes', items: [{ description: 'Wardrobe', quantity: 1, rate: 50000 }], taxPercent: 0, validUntil: '2020-01-01' });
     check('next quotation gets the next number', /\/0002$/.test(q2.data.quotation?.number || ''));
@@ -352,16 +390,56 @@ const { ObjectId } = mongoose.Types;
     check('designer list is scoped', ((await designer.get('/quotation/all')).data.quotations || []).every((x) => String(x.projectId._id) === alphaId));
     check('drafts can be deleted', (await admin.del(`/quotation/${q2.data.quotation._id}`)).status === 200);
 
+    section('Push ⇄ in-app sync');
+    const adminNotes = async (agent) => (await agent.get('/admin/notifications')).data;
+    const dNotes = await adminNotes(designer);
+    const qAct = (dNotes.activity || []).filter((a) => a.kind === 'quotation');
+    check('quotation responses become in-app activity for the team', qAct.length === 2 && qAct.every((a) => a.url === '/admin/quotations' && a.tag.startsWith('quotation-')), JSON.stringify(dNotes.activity));
+    check('badge count includes activity', dNotes.count === dNotes.notifications.length + dNotes.activity.length);
+    check('tickets and chat are not duplicated as activity', !(dNotes.activity || []).some((a) => /ticket/i.test(a.title) || a.url === '/admin/chat'));
+    check('seen needs a tag', (await designer.post('/push/seen', { role: 'admin' })).status === 400);
+    check('seen needs the role cookie', (await anon.post('/push/seen', { role: 'admin', tag: qAct[0]?.tag })).status === 401);
+    check('tapping a push → seen', (await designer.post('/push/seen', { role: 'admin', tag: qAct[0]?.tag })).status === 200);
+    const dLeft = (await adminNotes(designer)).activity.filter((a) => a.kind === 'quotation');
+    check('…clears exactly that in-app entry', dLeft.length === 1 && dLeft[0].tag !== qAct[0]?.tag, JSON.stringify(dLeft));
+    const ownerAct = (await adminNotes(admin)).activity.filter((a) => a.kind === 'quotation');
+    check('…only for the person who tapped it', ownerAct.length === 2);
+    check('dismiss one activity entry', (await admin.del(`/admin/notifications/activity/${ownerAct[0]._id}`)).status === 200
+      && !(await adminNotes(admin)).activity.some((a) => a._id === ownerAct[0]._id));
+    check("cannot dismiss someone else's entry", (await designer.del(`/admin/notifications/activity/${ownerAct[1]._id}`)).status === 200
+      && (await adminNotes(admin)).activity.some((a) => a._id === ownerAct[1]._id));
+    check('invalid activity id rejected', (await admin.del('/admin/notifications/activity/nope')).status === 400);
+    check('clear all activity', (await admin.post('/admin/notifications/activity/clear', {})).status === 200 && (await adminNotes(admin)).activity.length === 0);
+    check('approval response listed for the owner', (await adminNotes(admin)).notifications.some((n) => n.type === 'approval' && String(n.approvalId) === String(apId)));
+    await admin.post('/push/seen', { role: 'admin', tag: `approval-${apId}` });
+    check('tapping the approval push marks the response seen', !(await adminNotes(admin)).notifications.some((n) => n.type === 'approval' && String(n.approvalId) === String(apId)));
+    const cNotes = (await c1.get('/project/notifications')).data.notifications;
+    check('client notifications carry the push tag and deep link', cNotes.some((n) => n.type === 'quotation' && n.tag === `quotation-${alphaId}` && n.url === '/user/quotations'), JSON.stringify(cNotes.map((n) => [n.type, n.tag, n.url])));
+    check('the push carried the same tag, prefixed with the role', push.pushesFor('client1b').some((p) => p.tag === `user:quotation-${alphaId}`));
+    await c1.post('/push/seen', { role: 'user', tag: `user:quotation-${alphaId}` });
+    const cAfter = (await c1.get('/project/notifications')).data.notifications;
+    check('tapping a client push clears those notifications only', !cAfter.some((n) => n.type === 'quotation') && cAfter.some((n) => n.type === 'task'));
+    check("a client's tag cannot touch another project", (await c2.post('/push/seen', { role: 'user', tag: `task-${alphaId}` })).status === 200
+      && (await c1.get('/project/notifications')).data.notifications.some((n) => n.type === 'task'));
+    const wNotes = (await worker.get('/worker/notifications')).data.notifications || [];
+    check('worker notifications carry the push tag', wNotes.length > 0 && wNotes.every((n) => n.tag === `worker-${wDoc._id}`));
+    await worker.post('/push/seen', { role: 'worker', tag: `worker-${wDoc._id}` });
+    check('tapping a worker push marks them read', ((await worker.get('/worker/notifications')).data.notifications || []).every((n) => n.read));
+
     section('Invoices & receipts');
     const planDoc = await db.collection('payments').findOne({ projectId: new ObjectId(alphaId) });
     const [paidIns, dueIns] = planDoc.installments;
     check('receipt number issued when marked paid', /^RCT\/\d\d-\d\d\/0001$/.test(paidIns.receiptNumber || ''), paidIns.receiptNumber);
     check('receipt PDF', await isPdf(await admin.raw(`/payment/document/${planDoc._id}/${paidIns._id}`)));
+    const rXlsx = await officeFile(await admin.raw(`/payment/document/${planDoc._id}/${paidIns._id}?format=xlsx`), 'xlsx');
+    check('receipt as Excel shows the paid amount', Boolean(rXlsx) && (await xlsxNumbers(rXlsx)).includes(paidIns.amount));
+    check('receipt as Word', Boolean(await officeFile(await admin.raw(`/payment/document/${planDoc._id}/${paidIns._id}?format=docx`), 'docx')));
     check('invoice PDF for a pending installment', await isPdf(await admin.raw(`/payment/document/${planDoc._id}/${dueIns._id}`)));
     const invNo = (await db.collection('payments').findOne({ _id: planDoc._id })).installments[1].invoiceNumber;
     await admin.raw(`/payment/document/${planDoc._id}/${dueIns._id}`);
     check('invoice number issued once and kept', /^INV\/\d\d-\d\d\/0001$/.test(invNo || '') && (await db.collection('payments').findOne({ _id: planDoc._id })).installments[1].invoiceNumber === invNo, invNo);
     check('client downloads own invoice', await isPdf(await c1.raw(`/payment/my/document/${dueIns._id}`)));
+    check('client downloads own invoice as Word', Boolean(await officeFile(await c1.raw(`/payment/my/document/${dueIns._id}?format=docx`), 'docx')));
     check("other clients can't", (await c2.raw(`/payment/my/document/${dueIns._id}`)).status === 404);
     check('designers cannot issue invoices', (await designer.raw(`/payment/document/${planDoc._id}/${dueIns._id}`)).status === 403);
 

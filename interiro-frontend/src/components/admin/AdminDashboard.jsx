@@ -2,6 +2,7 @@ import moment from 'moment'
 import { useRef, useState, useEffect } from 'react'
 import Butterfly from '../../templates/Butterfly';
 import AdminNavbar from '../../templates/AdminNavbar';
+import { Avatar } from '../common/Avatar.jsx';
 import NotificationPanel from '../../templates/NotificationPanel';
 import { AnimatePresence, motion } from 'motion/react';
 import axios from 'axios';
@@ -9,6 +10,7 @@ import { useNavigate } from 'react-router-dom';
 import { API_BASE } from '../../config.js'
 import { useAdminMe } from '../../lib/adminMe.js'
 import { PushPrompt } from '../common/PushControls.jsx'
+import { onNotificationsChanged } from '../../lib/push.js'
 
 const AdminDashboard = () => {
     const date = moment().format('LL');
@@ -21,11 +23,25 @@ const AdminDashboard = () => {
     const [completedCount, setCompletedCount] = useState(null)
     const [onHoldCount, setOnHoldCount] = useState(0)
     const [notifications, setNotifications] = useState([])
+    const [activity, setActivity] = useState([])
     const [notifOpen, setNotifOpen] = useState(false)
     const [stats, setStats] = useState(null)
     const [paymentPlans, setPaymentPlans] = useState([])
     const { admin, permissions, ready } = useAdminMe({ refresh: true })
     const adminName = ready ? admin?.name?.split(' ')[0] || 'there' : ''
+
+    // The bell: things needing attention + recent activity (the in-app copies of team pushes).
+    // Re-loaded whenever a push arrives or the app returns to the foreground.
+    const loadNotifications = async () => {
+        try {
+            const { data } = await axios.get(`${API_BASE}/admin/notifications`, { withCredentials: true })
+            setNotifications(data?.notifications || [])
+            setActivity(data?.activity || [])
+        } catch (error) {
+            console.error('Failed to fetch notifications', error)
+        }
+    }
+    useEffect(() => onNotificationsChanged(loadNotifications), [])
 
     useEffect(() => {
         const fetchData = async () => {
@@ -40,12 +56,7 @@ const AdminDashboard = () => {
                 console.error('Failed to fetch projects', error)
             }
 
-            try {
-                const { data: notifData } = await axios.get(`${API_BASE}/admin/notifications`, { withCredentials: true })
-                setNotifications(notifData?.notifications || [])
-            } catch (error) {
-                console.error('Failed to fetch notifications', error)
-            }
+            await loadNotifications()
 
             try {
                 const { data: statsData } = await axios.get(`${API_BASE}/admin/dashboard-stats`, { withCredentials: true })
@@ -77,9 +88,9 @@ const AdminDashboard = () => {
           aria-label='Notifications'
           className="relative w-10 h-10 md:w-12 md:h-12 items-center justify-center flex cursor-pointer">
           <i className="ri-notification-3-line text-3xl text-white opacity-90"></i>
-          {notifications.length > 0 && (
+          {notifications.length + activity.length > 0 && (
             <span className='absolute top-0 right-0 w-5 h-5 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center'>
-              {notifications.length > 9 ? '9+' : notifications.length}
+              {notifications.length + activity.length > 9 ? '9+' : notifications.length + activity.length}
             </span>
           )}
         </motion.div>
@@ -93,7 +104,7 @@ const AdminDashboard = () => {
         </motion.div>
       </nav>
 
-      <NotificationPanel isOpen={notifOpen} setOpen={setNotifOpen} notifications={notifications} />
+      <NotificationPanel isOpen={notifOpen} setOpen={setNotifOpen} notifications={notifications} activity={activity} setActivity={setActivity} />
 
       <AnimatePresence mode='wait'>
         {isopen && <AdminNavbar value={{ isopen, setOpen }} />}
@@ -113,7 +124,10 @@ const AdminDashboard = () => {
         <div className='max-w-3xl mx-auto'>
 
           <header>
-            <div className="title w-full text-4xl md:text-5xl font-semibold tracking-tight mt-[6%] flex gap-[3%]">
+            <div className="title w-full text-4xl md:text-5xl font-semibold tracking-tight mt-[6%] flex items-center gap-[3%]">
+              <button onClick={() => navigate('/admin/account')} aria-label='My profile' className='shrink-0 rounded-full active:scale-95 transition-transform'>
+                <Avatar url={admin?.avatarUrl} name={admin?.name} size={44} />
+              </button>
               <h1>Hi</h1>
               <h1 className='text-white'>{adminName || '…'} <span className='inline-block text-black'>!</span></h1>
             </div>

@@ -9,6 +9,7 @@ const TEAM_ROLES = ["owner", "manager", "designer"];
 
 const adminSchema = new Schema({
   name: { type: String, required: true, trim: true },
+  avatarUrl: { type: String, default: null }, // profile photo (utils/avatar.js)
   email: {
     type: String,
     required: true,

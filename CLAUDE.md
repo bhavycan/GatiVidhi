@@ -22,7 +22,7 @@ interior-backend/     Express 5 + MongoDB (Mongoose 8) + Socket.IO API      → 
   middlewares/        requireRole.js + admin/user/workerAuthentification.js (thin wrappers)
   models/             Mongoose schemas (see "Data model")
   routes/             one router per resource, mounted at /<resource>
-  utils/              authTokens, teamAccess, notify, push, pdfDocuments, documentNumbers, cloudinary, otpStore, projectCleanup, …
+  utils/              authTokens, teamAccess, notify, push, pdfDocuments + officeDocuments (PDF/Excel/Word), documentNumbers, cloudinary, otpStore, projectCleanup, …
   assets/fonts/       Poppins (OFL) — used by the PDF documents (has the ₹ glyph)
   cron/emailCron.js   Monday 09:00 weekly AI report + email
   views/emails/*.ejs  email templates (layout + credentials, OTP, welcome, approval, payment reminder, report, quotation)
@@ -163,6 +163,14 @@ It throws on failure: either `await` it inside try/catch, or call it fire-and-fo
 `notifyClient(projectId, type, message)` (in-app notification on the project + push to the client; `type` picks the
 deep link), `notifyTeam(projectId, { title, body, url, tag })` (push to owners, managers and the project's designers),
 `notifyWorker(workerId, message)`. Use these instead of `$push`-ing into `notifications` by hand.
+Push and in-app stay in step: every push carries a tag `<role>:<key>` and the in-app entry stores `<key>`.
+Team pushes are also saved as **activity** (`adminnotification`, 30-day TTL; "Recent activity" in the admin bell,
+`GET /admin/notifications` → `activity`, `DELETE /admin/notifications/activity/:id`, `POST .../activity/clear`) unless the
+panel already lists the event (tickets, approval responses, chat → `inApp: false`). Tapping a push calls
+`POST /push/seen {role, tag}` (`markSeen`: removes/marks read the matching in-app entries; `approval-<id>` marks that
+response seen). In the app (`lib/push.js`): `onNotificationsChanged(reload)` re-loads a bell when a push arrives or the
+app returns to the foreground, `clearSystemNotifications(role, keys?)` removes the matching phone/browser notifications
+when they are dismissed in the app. Native pushes also show while the app is open (`presentationOptions`).
 
 **Push notifications** (`utils/push.js`, `routes/pushRoute.js`) — `pushsubscription` rows per device *and* role.
 Web push (browsers / installed PWA) via VAPID keys; native app push via FCM HTTP v1 (service-account JWT signed with
@@ -184,7 +192,16 @@ terms, DRAFT/REVISED/DECLINED stamps) and per-installment invoices / payment rec
 an installment is marked paid, invoice number on first download; both stored on the installment, never reused).
 Team: `/quotation/*`; client: `/quotation/my`, `/quotation/my/:id/pdf|accept|decline`; documents:
 `/payment/document/:planId/:installmentId` (finance roles), `/payment/my/document/:installmentId` (client).
-The app shows PDFs with `components/common/DocumentViewer.jsx` (credentialed fetch; Download on the web).
+**Export formats**: every document endpoint takes `?format=pdf|xlsx|docx` (default pdf; unknown → 400). Each
+document is described once (`describeQuotation` / `describeInstallment` in `pdfDocuments.js`: meta, parties,
+columns, rows with raw `values`, totals, blocks, stamp) and drawn by `renderPdf` or by `renderXlsx` / `renderDocx`
+in `utils/officeDocuments.js` (exceljs / docx) — change a document's content in the describe function, not in a
+renderer. Excel keeps amounts as numbers with an Indian-grouped ₹ format. PDFs are sent inline, Excel/Word as attachments.
+The app shows PDFs with `components/common/DocumentViewer.jsx` (credentialed fetch). Its Download/Export menu offers
+PDF, Excel and Word: a browser download on the web, and in the native app the file is written to the cache
+(`@capacitor/filesystem`) and handed to the share sheet (`@capacitor/share`).
+Pickers use `components/common/AnimatedDropdown.jsx` (the app's own dropdown) instead of a native `<select>`, which
+opens the phone's system picker.
 An accepted quotation's "Payment plan" button opens Payments with the total pre-filled.
 
 **AI** (`config/gemini.js`, lazy client; `GEMINI_MODEL` default `gemini-3.5-flash`, retries 429/5xx and falls back to
@@ -195,13 +212,20 @@ and notifies the client. The cron runs without `force` (once per ISO week, only 
 the admin's "Generate report" uses `force` (falls back to the last 7 days of updates).
 
 **AI Aspiration** (`/ai-image`, `controllers/aiImage.controller.js`, page `/admin/ai-aspiration`) — firm-wide library of
-AI interior images. `POST /ai-image/generate {prompt, category, style, baseImageId?}` returns a base64 preview only
+AI interior images. `POST /ai-image/generate {prompt, category, style, baseImageId?, spaceImage?}` returns a base64 preview only
 (`generateInteriorImage` in `config/gemini.js`, `GEMINI_IMAGE_MODEL` → `GEMINI_IMAGE_FALLBACK_MODEL`; with `baseImageId`
-it edits that image); `POST /ai-image` saves it to Cloudinary (`gatividhi/ai-aspiration`) with a category from
+it edits that image; with `spaceImage` — an optional data-URL photo of the client's empty space, shrunk to 1536 px in the
+app — it designs that exact room, keeping its architecture and camera angle); `POST /ai-image` saves it to Cloudinary (`gatividhi/ai-aspiration`) with a category from
 `AI_IMAGE_CATEGORIES`; `PATCH /ai-image/:id` (title, category, prompt, or a new `image`), `DELETE /ai-image/:id`.
 Every team role may view, generate and save; owners/managers manage every image, designers only their own.
 `/ai-image` has a 12 MB JSON limit (base64 images) and `/generate` is rate limited (30 per 15 min per IP).
 Image models need billing on the Gemini key: on the Free Tier the quota is 0 (`isNoQuota`), which `/generate` reports as 503.
+
+**Profile photos** (`utils/avatar.js`) — `avatarUrl` on `user`, `admin` and `worker`. `POST /user|admin|worker/avatar`
+(multipart `avatar`, JPEG/PNG/WebP ≤ 5 MB → Cloudinary `gatividhi/avatars`, 400×400 face crop, old photo deleted) and
+`DELETE /<role>/avatar`. Deleting a client, worker or team member deletes their photo. App: `components/common/Avatar.jsx`
+(`Avatar` shows the photo or initials; `AvatarPicker` on the profile pages shrinks the photo to 1024 px before upload);
+dashboards show it next to the greeting, the admin menu next to the name.
 
 **Errors** — controllers answer with plain text (`res.send('…')`) or `{ message }`; the frontend's
 `errorMessage(err)` handles both. Multer errors become 400s in the global error handler.
@@ -225,7 +249,8 @@ Image models need billing on the Gemini key: on the Free Tier the quota is 0 (`i
 - `payment` — one plan per project with `installments[]` (+ `invoiceNumber`, `receiptNumber`; client view:
   `GET /payment/my` → `/user/payments`; creating a plan and marking an installment paid notify the client);
   `spending` — expense log (kept when a project is deleted).
-- `quotation` (see above), `counter` (document number sequences), `pushsubscription` (push devices per role).
+- `quotation` (see above), `counter` (document number sequences), `pushsubscription` (push devices per role),
+  `adminnotification` (team activity feed, see Notifications).
 - `report` (weekly AI summary, `PublishedDate`), `comment` (= support **ticket**), `directmessage`, `chatmessage` (AI),
   `ardesign` (GLB per project), `aiimage` (AI Aspiration library: title, category, prompt, style, imageUrl, createdBy), `material`, `note` (personal todo of one team member, `adminId`), `blacklist`.
 - `design` is legacy (no routes); kept only so old data is cleaned up on delete.
@@ -248,6 +273,8 @@ every related collection and Cloudinary asset and unassigns workers. Use it for 
 - **Feedback UI**: `usePopcard().showPopcard(msg, ok, ms)` shows the top banner; with a duration it's a timed
   toast and is shown for both success (`ok=true`) and errors (`ok=false`); `showPopcard('', false)` hides it.
   Several admin pages instead use a local bottom `Toast` portal.
+- **Android back button** (`lib/backButton.js`): on a dashboard or the home page it closes the app, on a login page it
+  goes home, elsewhere it goes back (or to the section's dashboard). Open menus register `onBack(handler)` to close first.
 - **Unread badges**: `AdminMsgContext` / `ClientMsgContext` hold a `/dm` socket only while inside their section.
 - **Page skeleton** (copy an existing page): full-screen `relative overflow-hidden` wrapper, fixed menu button
   top-right (`AdminNavbar` / `Navbar` slide-in), background `/images/background.png` + `<Butterfly parent={ref}>`,
@@ -297,6 +324,15 @@ every related collection and Cloudinary asset and unassigns workers. Use it for 
 - Android WebView scales text with the phone's font-size setting; `index.css` gives inputs `min-width: 0` so icon + input +
   button rows don't overflow. Check new forms with a large system font.
 - `npm run lint` still reports react-hooks/exhaustive-deps *warnings* for mount-only effects.
+- Security: both `package.json`s pin vulnerable transitive packages with `overrides` (backend `ws`, `uuid`, `unzipper`,
+  `glob`; frontend `ws`, `tar`, `glob`, `minimatch`). `npm audit` (all dependencies) reports 0 in both apps as of 1.1 —
+  re-run it after dependency changes. Don't override `archiver` to v8: it is ESM with a different API and exceljs
+  `require`s it at load time. The Android app turns off backup and device transfer of its data (`allowBackup="false"`,
+  `res/xml/data_extraction_rules.xml`) so login cookies are never copied to another device. Nothing secret is built
+  into the app: `VITE_*` values are public, and the only key in the APK is the Firebase Android key from
+  `google-services.json` (restrict it to the app's package + signing SHA-1 in Google Cloud Console).
+- Releases: bump `versionCode`/`versionName` in `android/app/build.gradle` for every Play upload; signed APK/AAB copies
+  are kept outside the repo in `Desktop/GatiVidhi-main/releases/<version>/`.
 - App-level safety nets: `ErrorBoundary` (friendly crash/offline-chunk screen) and `OfflineBanner` wrap all routes in `App.jsx`.
 - Icons come from the local `remixicon` npm package (works offline in the native app).
 - Currency is fixed to ₹ / en-IN formatting.

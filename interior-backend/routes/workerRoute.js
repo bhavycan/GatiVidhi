@@ -1,3 +1,5 @@
+const { avatarControllers } = require('../utils/avatar');
+const { workerModel } = require('../models/workerModel');
 const express = require('express');
 const adminAuthentification = require('../middlewares/adminAuthentification');
 const { workerUpdateModel } = require('../models/workerUpdateModel');
@@ -54,5 +56,10 @@ route.get('/updates/:projectId', adminAuthentification, requireProjectAccess(fro
 route.get('/recent-images', adminAuthentification, getRecentWorkerImagesController);
 route.post('/use/:updateId', adminAuthentification, submissionProject, useWorkerUpdateController);
 route.post('/retake/:updateId', adminAuthentification, submissionProject, retakeWorkerUpdateController);
+
+// Profile photo (utils/avatar.js)
+const workerAvatar = avatarControllers(workerModel, (req) => ({ email: req.worker.email }), 'WORKER');
+route.post('/avatar', workerAuthentification, upload.single('avatar'), workerAvatar.upload);
+route.delete('/avatar', workerAuthentification, workerAvatar.remove);
 
 module.exports = route;
