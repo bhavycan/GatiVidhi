@@ -30,6 +30,12 @@ const userSchema = new Schema({
   role: {
     type : String,
     default : 'user'
+  },
+  // When the client was first offered the in-app demo tour (started or dismissed it).
+  // null → the dashboard shows the "See the demo" notification.
+  tourSeenAt: {
+    type: Date,
+    default: null
   }
 
 });

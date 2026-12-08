@@ -225,6 +225,23 @@ module.exports.updateSelfController = async (req, res) => {
   }
 };
 
+// The client started or dismissed the demo tour: stop offering it on the dashboard.
+module.exports.userTourSeenController = async (req, res) => {
+  try {
+    const user = await userModel.findOneAndUpdate(
+      { email: req.user.email, tourSeenAt: null },
+      { $set: { tourSeenAt: new Date() } },
+      { new: true }
+    ).select("tourSeenAt").lean();
+    const current = user || await userModel.findOne({ email: req.user.email }).select("tourSeenAt").lean();
+    if (!current) return res.status(404).json({ message: "User not found" });
+    res.status(200).json({ tourSeenAt: current.tourSeenAt });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: "Something went wrong" });
+  }
+};
+
 module.exports.userProfileController = async (req, res) => {
   try {
     const user = await userModel.findOne({ email: req.user.email }).select("-password").lean();

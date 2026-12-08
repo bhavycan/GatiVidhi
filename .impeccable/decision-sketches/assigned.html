@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Assigned: The Room That Builds Itself</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&display=swap" rel="stylesheet">
+<style>
+:root{--plaster:#B8AC9F;--plaster-d:#A2968A;--chalk:#2F5DA8;--ply:#D6B184;--teal:#1F5C5A;--ink:#1E1B18;--tape:#E6CF8B}
+*{box-sizing:border-box;margin:0}
+body{width:1440px;height:900px;overflow:hidden;background:var(--plaster);font-family:Archivo,sans-serif;color:var(--ink);position:relative}
+body:before{content:"";position:absolute;inset:0;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='.9' numOctaves='3'/%3E%3CfeColorMatrix values='0 0 0 0 .2 0 0 0 0 .17 0 0 0 0 .14 0 0 0 .22 0'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)'/%3E%3C/svg%3E");mix-blend-mode:multiply;pointer-events:none}
+nav{position:absolute;top:0;left:0;right:0;height:72px;display:flex;align-items:center;padding:0 48px;gap:36px;font-size:15px;font-weight:500;z-index:3}
+.mark{font-weight:800;font-size:22px;font-stretch:110%;letter-spacing:-.01em;margin-right:auto}
+nav a{color:var(--ink);text-decoration:none}
+nav .demo{border:2px solid var(--ink);padding:10px 18px;font-weight:700}
+svg.room{position:absolute;inset:0}
+h1{position:absolute;left:300px;top:150px;width:760px;font-size:84px;line-height:.94;font-weight:800;font-stretch:72%;letter-spacing:-.01em;color:#F4F1EC;text-transform:none;opacity:.94;transform:skewY(-0deg)}
+.sub{position:absolute;left:304px;top:402px;width:520px;font-size:22px;line-height:1.35;font-weight:500;color:#F4F1EC}
+.day{position:absolute;left:48px;bottom:48px;font-size:64px;font-weight:800;font-stretch:62%;line-height:1}
+.day small{display:block;font-size:22px;font-weight:600;font-stretch:100%;margin-top:6px}
+.tape{position:absolute;left:880px;top:560px;transform:rotate(-3deg);background:var(--tape);padding:16px 22px;display:flex;gap:14px;box-shadow:0 1px 0 rgba(0,0,0,.15)}
+.tape a{font-size:24px;font-weight:800;color:var(--ink);text-decoration:none;font-stretch:90%}
+.tape a.wa{font-weight:600}
+.phone{position:absolute;right:64px;top:150px;width:300px;height:600px;background:#141210;border-radius:40px;padding:14px;box-shadow:0 30px 60px -30px rgba(0,0,0,.5)}
+.screen{background:#F4F1EC;border-radius:28px;height:100%;padding:22px 18px;overflow:hidden}
+.screen h4{font-size:24px;font-weight:800;font-stretch:80%}
+.ph{height:150px;background:linear-gradient(160deg,#9b8d7f,#c9b7a2);border-radius:10px;margin:14px 0}
+.ph.b{height:90px;background:linear-gradient(160deg,#cfae84,#a47e57)}
+.line{height:10px;background:#cfc7bd;border-radius:2px;margin:8px 0}
+.tick{position:absolute;right:400px;top:610px;font-size:60px;color:#F4F1EC;font-weight:900}
+</style></head><body>
+<nav><span class="mark">GatiVidhi</span><a href="#">How it works</a><a href="#">For your firm</a><a href="#">Tanika's story</a><a class="demo" href="#">Book a demo</a></nav>
+<svg class="room" viewBox="0 0 1440 900" aria-hidden="true">
+  <!-- back wall -->
+  <polygon points="260,110 1080,110 1080,520 260,520" fill="#9E9184"/>
+  <!-- left wall cut -->
+  <polygon points="80,240 260,110 260,520 80,760" fill="#AEA195"/>
+  <!-- floor -->
+  <polygon points="80,760 260,520 1080,520 1240,760" fill="#7E756C"/>
+  <!-- chalk lines -->
+  <g stroke="#2F5DA8" stroke-width="3" fill="none" stroke-dasharray="2 0">
+    <line x1="260" y1="470" x2="1080" y2="470"/>
+    <line x1="700" y1="110" x2="700" y2="520"/>
+    <path d="M940 300 h110 v170 h-110z"/>
+    <line x1="300" y1="140" x2="1040" y2="140" stroke-dasharray="10 8"/>
+  </g>
+  <text x="950" y="292" fill="#2F5DA8" font-family="Archivo" font-size="22" font-weight="700">1830 × 2440</text>
+  <!-- ply stack -->
+  <g><polygon points="980,700 1180,700 1150,740 950,740" fill="#D6B184"/><polygon points="950,740 1150,740 1150,756 950,756" fill="#B8925F"/></g>
+</svg>
+<h1>Your clients watch their home being built.</h1>
+<p class="sub">GatiVidhi sends every day on site to the homeowner's phone, under your firm's name.</p>
+<div class="day">Day 1<small>Bare plaster · scroll to build</small></div>
+<div class="tape"><a href="#">Book a demo</a><a class="wa" href="#">WhatsApp us</a></div>
+<div class="phone"><div class="screen"><h4>Today on site</h4><div class="ph"></div><div class="line"></div><div class="line" style="width:70%"></div><div class="ph b"></div><div class="line" style="width:85%"></div><div class="line" style="width:60%"></div></div></div>
+</body></html>
