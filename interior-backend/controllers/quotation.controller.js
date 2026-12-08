@@ -358,6 +358,7 @@ const respond = (status) => async (req, res) => {
       body: `${user.name} ${status === 'accepted' ? 'accepted' : 'declined'} ${label} (${money(quotation.total)})${note ? `: ${note.slice(0, 120)}` : ''}`,
       url: '/admin/quotations',
       tag: `quotation-${quotation._id}`,
+      kind: 'quotation',
     });
     res.status(200).json({ quotation: withDisplay(quotation) });
   } catch (error) {

@@ -229,6 +229,7 @@ module.exports.workerSubmitUpdateController = async (req, res) => {
         body: `${worker.name} sent ${imageUrls.length} photo${imageUrls.length === 1 ? '' : 's'}${videoUrls.length ? ` and ${videoUrls.length} video${videoUrls.length === 1 ? '' : 's'}` : ''}${notes ? `: ${String(notes).slice(0, 100)}` : ''}`,
         url: '/admin/updates',
         tag: `worker-update-${projectId}`,
+        kind: 'site-photos',
       }))
       .catch(() => {});
 

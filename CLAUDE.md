@@ -163,6 +163,14 @@ It throws on failure: either `await` it inside try/catch, or call it fire-and-fo
 `notifyClient(projectId, type, message)` (in-app notification on the project + push to the client; `type` picks the
 deep link), `notifyTeam(projectId, { title, body, url, tag })` (push to owners, managers and the project's designers),
 `notifyWorker(workerId, message)`. Use these instead of `$push`-ing into `notifications` by hand.
+Push and in-app stay in step: every push carries a tag `<role>:<key>` and the in-app entry stores `<key>`.
+Team pushes are also saved as **activity** (`adminnotification`, 30-day TTL; "Recent activity" in the admin bell,
+`GET /admin/notifications` → `activity`, `DELETE /admin/notifications/activity/:id`, `POST .../activity/clear`) unless the
+panel already lists the event (tickets, approval responses, chat → `inApp: false`). Tapping a push calls
+`POST /push/seen {role, tag}` (`markSeen`: removes/marks read the matching in-app entries; `approval-<id>` marks that
+response seen). In the app (`lib/push.js`): `onNotificationsChanged(reload)` re-loads a bell when a push arrives or the
+app returns to the foreground, `clearSystemNotifications(role, keys?)` removes the matching phone/browser notifications
+when they are dismissed in the app. Native pushes also show while the app is open (`presentationOptions`).
 
 **Push notifications** (`utils/push.js`, `routes/pushRoute.js`) — `pushsubscription` rows per device *and* role.
 Web push (browsers / installed PWA) via VAPID keys; native app push via FCM HTTP v1 (service-account JWT signed with
@@ -225,7 +233,8 @@ Image models need billing on the Gemini key: on the Free Tier the quota is 0 (`i
 - `payment` — one plan per project with `installments[]` (+ `invoiceNumber`, `receiptNumber`; client view:
   `GET /payment/my` → `/user/payments`; creating a plan and marking an installment paid notify the client);
   `spending` — expense log (kept when a project is deleted).
-- `quotation` (see above), `counter` (document number sequences), `pushsubscription` (push devices per role).
+- `quotation` (see above), `counter` (document number sequences), `pushsubscription` (push devices per role),
+  `adminnotification` (team activity feed, see Notifications).
 - `report` (weekly AI summary, `PublishedDate`), `comment` (= support **ticket**), `directmessage`, `chatmessage` (AI),
   `ardesign` (GLB per project), `aiimage` (AI Aspiration library: title, category, prompt, style, imageUrl, createdBy), `material`, `note` (personal todo of one team member, `adminId`), `blacklist`.
 - `design` is legacy (no routes); kept only so old data is cleaned up on delete.

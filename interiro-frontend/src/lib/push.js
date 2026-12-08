@@ -43,22 +43,88 @@ const withTimeout = (promise, ms = 20000) =>
 
 const registration = async () => (await navigator.serviceWorker.getRegistration('/')) || navigator.serviceWorker.register('/sw.js')
 
+// ── Keeping the in-app bell and the phone's notifications in step ──────────
+// Every push carries a tag "<role>:<key>" (see the backend's utils/push.js); the in-app entry
+// behind it stores the same key. Tapping a push tells the server it was seen (POST /push/seen),
+// clearing in the app removes the matching notifications from the phone, and screens that show
+// a bell re-load whenever a push arrives or the app comes back to the foreground.
+const CHANGED = 'gv:notifications-changed'
+const ROLES = ['user', 'admin', 'worker']
+
+const splitTag = (tag) => {
+  const match = typeof tag === 'string' ? tag.match(/^(user|admin|worker):(.+)$/) : null
+  return match ? { role: match[1], key: match[2] } : null
+}
+
+export const notificationsChanged = () => window.dispatchEvent(new Event(CHANGED))
+
+// Calls `reload` whenever the role's notifications may have changed. Returns the unsubscribe.
+export const onNotificationsChanged = (reload) => {
+  window.addEventListener(CHANGED, reload)
+  return () => window.removeEventListener(CHANGED, reload)
+}
+
+const pushTapped = async (url, tag) => {
+  const parsed = splitTag(tag)
+  if (parsed && parsed.key !== 'test') {
+    await axios.post(`${API_BASE}/push/seen`, { role: parsed.role, tag: parsed.key }).catch(() => {})
+  }
+  notificationsChanged()
+  if (typeof url === 'string' && url.startsWith('/')) window.location.hash = `#${url}`
+}
+
+// Removes the role's notifications from the phone / browser. `keys` limits it to those tags
+// (the stored key, without the role prefix); without `keys` every notification of the role goes.
+export const clearSystemNotifications = async (role, keys) => {
+  if (!ROLES.includes(role)) return
+  const wanted = keys ? new Set([].concat(keys).filter(Boolean)) : null
+  const matches = (tag) => {
+    const parsed = splitTag(tag)
+    return parsed?.role === role && (!wanted || wanted.has(parsed.key))
+  }
+  try {
+    if (webSupported()) {
+      const reg = await navigator.serviceWorker.getRegistration('/')
+      const shown = reg ? await reg.getNotifications() : []
+      shown.filter((n) => matches(n.tag)).forEach((n) => n.close())
+    } else if (isNative && nativePushBuild) {
+      const { PushNotifications } = await import('@capacitor/push-notifications')
+      const { notifications } = await PushNotifications.getDeliveredNotifications()
+      const mine = (notifications || []).filter((n) => matches(n.tag))
+      if (mine.length) await PushNotifications.removeDeliveredNotifications({ notifications: mine })
+    }
+  } catch {
+    // nothing to clear, or the platform does not allow it
+  }
+}
+
 // Registers the service worker at startup (web) and routes notification taps to the right
-// screen. In the native app it listens for taps on FCM notifications instead.
+// screen. In the native app it listens for FCM notifications instead.
 export const initPush = () => {
   if (webSupported()) {
     registration().catch(() => {})
     navigator.serviceWorker.addEventListener('message', (event) => {
-      if (event.data?.type === 'navigate' && typeof event.data.url === 'string') window.location.hash = `#${event.data.url}`
+      if (event.data?.type === 'navigate' && typeof event.data.url === 'string') pushTapped(event.data.url, event.data.tag)
+      else if (event.data?.type === 'push') notificationsChanged()
     })
+    // Opened by tapping a push while no window was open (public/sw.js adds ?seen=<tag>).
+    const seen = new URLSearchParams(window.location.search).get('seen')
+    if (seen !== null) {
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.hash}`)
+      pushTapped(null, seen)
+    }
   } else if (isNative && nativePushBuild) {
     import('@capacitor/push-notifications').then(({ PushNotifications }) => {
+      PushNotifications.addListener('pushNotificationReceived', () => notificationsChanged())
       PushNotifications.addListener('pushNotificationActionPerformed', ({ notification }) => {
-        const url = notification?.data?.url
-        if (typeof url === 'string' && url.startsWith('/')) window.location.hash = `#${url}`
+        pushTapped(notification?.data?.url, notification?.data?.tag)
       })
     }).catch(() => {})
   }
+  // Pushes that arrived while the app was in the background: refresh the bell on return.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') notificationsChanged()
+  })
 }
 
 // 'unsupported' | 'unavailable' (server not configured) | 'denied' | 'on' | 'off'

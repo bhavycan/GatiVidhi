@@ -186,6 +186,7 @@ const connectSocket = (io) => {
             body: pushBody,
             url: '/admin/chat',
             tag: `dm-${cid}`,
+            inApp: false, // the chat has its own unread badge
           });
         }
         if (senderRole === 'admin' && !present.some((s) => s.data.role === 'user')) {
