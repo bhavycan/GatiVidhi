@@ -6,6 +6,9 @@ const brand = require('./brand');
 // always points at Google's current Flash model.
 const MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash';
 const FALLBACK_MODEL = process.env.GEMINI_FALLBACK_MODEL || 'gemini-flash-latest';
+// Image generation (AI Aspiration). Same fallback idea with Google's image models.
+const IMAGE_MODEL = process.env.GEMINI_IMAGE_MODEL || 'gemini-3.1-flash-image';
+const IMAGE_FALLBACK_MODEL = process.env.GEMINI_IMAGE_FALLBACK_MODEL || 'gemini-2.5-flash-image';
 
 // Created lazily so the server still boots (with AI features off) when AI_API_KEY is missing.
 let client = null;
@@ -17,15 +20,19 @@ const getClient = () => {
 
 const statusOf = (err) => err?.status || Number(String(err?.message || '').match(/\b(404|429|500|503)\b/)?.[1]) || 0;
 const is429 = (err) => statusOf(err) === 429;
-const isTransient = (err) => [429, 500, 503].includes(statusOf(err));
+// The plan has no quota at all for this model ("limit: 0", e.g. image models on the Free
+// Tier): waiting won't help, only another model or billing will.
+const isNoQuota = (err) => is429(err) && /limit:\s*0(?!\d)/.test(String(err?.message || ''));
+const isTransient = (err) => [429, 500, 503].includes(statusOf(err)) && !isNoQuota(err);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // Retries rate-limited / overloaded calls with exponential backoff.
-const generateWithModel = async (model, request, retries = 3, delayMs = 2000) => {
+// `pick` turns the raw response into the result (text by default).
+const generateWithModel = async (model, request, retries = 3, delayMs = 2000, pick = (response) => response.text) => {
   for (let attempt = 1; ; attempt++) {
     try {
       const response = await getClient().models.generateContent({ model, ...request });
-      return response.text;
+      return pick(response);
     } catch (err) {
       if (!isTransient(err) || attempt >= retries) throw err;
       console.warn(`Gemini ${statusOf(err)} on ${model} — retrying in ${delayMs}ms (attempt ${attempt}/${retries})`);
@@ -35,15 +42,50 @@ const generateWithModel = async (model, request, retries = 3, delayMs = 2000) =>
   }
 };
 
-const generateWithRetry = async (request) => {
+const generateWithRetry = async (request, { model = MODEL, fallback = FALLBACK_MODEL, pick } = {}) => {
   try {
-    return await generateWithModel(MODEL, request);
+    return await generateWithModel(model, request, 3, 2000, pick);
   } catch (err) {
     const status = statusOf(err);
-    if (FALLBACK_MODEL === MODEL || ![404, 500, 503].includes(status)) throw err;
-    console.warn(`Gemini model ${MODEL} unavailable (${status}) — using fallback ${FALLBACK_MODEL}`);
-    return generateWithModel(FALLBACK_MODEL, request, 2);
+    if (fallback === model || !([404, 500, 503].includes(status) || isNoQuota(err))) throw err;
+    console.warn(`Gemini model ${model} unavailable (${status}) — using fallback ${fallback}`);
+    return generateWithModel(fallback, request, 2, 2000, pick);
   }
+};
+
+// Thrown when the model answers without an image (usually a safety refusal).
+class NoImageError extends Error {}
+
+const pickImage = (response) => {
+  const parts = response?.candidates?.[0]?.content?.parts || [];
+  const image = parts.find((p) => p.inlineData?.data);
+  if (!image) {
+    const said = parts.map((p) => p.text).filter(Boolean).join(' ').trim();
+    throw new NoImageError(said || 'The AI did not return an image. Try describing it differently.');
+  }
+  return { data: image.inlineData.data, mimeType: image.inlineData.mimeType || 'image/png' };
+};
+
+// Interior visualisation for the AI Aspiration library. `baseImage` ({ data, mimeType },
+// base64) turns it into an edit of that picture instead of a new one.
+// Returns { data (base64), mimeType }.
+const generateInteriorImage = async ({ prompt, category, style, baseImage }) => {
+  const instruction = baseImage
+    ? `Edit this interior design image as follows: ${prompt}. Keep the rest of the space, the camera angle and the lighting the same unless asked otherwise. Photorealistic, no text, no watermark, no people.`
+    : [
+        `A photorealistic interior design visualisation of ${category ? `a ${category.toLowerCase()}` : 'a space'} in an Indian home, designed by ${brand.companyName}.`,
+        prompt,
+        style ? `Design style: ${style}.` : '',
+        'Professional architectural photography, natural and warm lighting, realistic materials and textures, landscape framing. No text, no watermark, no people.',
+      ].filter(Boolean).join(' ');
+
+  const parts = [{ text: instruction }];
+  if (baseImage) parts.unshift({ inlineData: { data: baseImage.data, mimeType: baseImage.mimeType } });
+
+  return generateWithRetry(
+    { contents: [{ role: 'user', parts }], config: { responseModalities: ['TEXT', 'IMAGE'] } },
+    { model: IMAGE_MODEL, fallback: IMAGE_FALLBACK_MODEL, pick: pickImage }
+  );
 };
 
 const generateReport = async (reportData) =>
@@ -96,4 +138,4 @@ ${JSON.stringify(userDetails, null, 2)}
   }
 };
 
-module.exports = { generateReport, generateReply };
+module.exports = { generateReport, generateReply, generateInteriorImage, NoImageError, statusOf, isNoQuota };
