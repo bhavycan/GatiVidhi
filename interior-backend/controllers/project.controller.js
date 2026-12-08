@@ -11,6 +11,7 @@ const brand = require("../config/brand");
 const { uploadRawFile, deleteCloudinaryUrls } = require("../utils/cloudinary");
 const { deleteProjectCascade } = require("../utils/projectCleanup");
 const { projectScope } = require('../utils/teamAccess');
+const { CLIENT_ROUTES } = require('../utils/notify');
 
 const PROJECT_STATUSES = ['ongoing', 'on-hold', 'completed', 'cancelled'];
 
@@ -201,7 +202,10 @@ module.exports.getNotificationsController = async (req, res) => {
     if (!projectId) return res.status(200).json({ notifications: [] });
 
     const project = await projectModel.findById(projectId, { notifications: 1 }).lean();
-    const notifications = [...(project?.notifications || [])].reverse();
+    // `url` is the same screen the matching push opens (utils/notify.js#CLIENT_ROUTES).
+    const notifications = [...(project?.notifications || [])]
+      .reverse()
+      .map((n) => ({ ...n, url: CLIENT_ROUTES[n.type] || '/user/profile' }));
     res.status(200).json({ notifications });
   } catch (error) {
     console.error(error);

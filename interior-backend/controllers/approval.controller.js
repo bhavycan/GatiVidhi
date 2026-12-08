@@ -239,6 +239,7 @@ const respondToApproval = (status) => async (req, res) => {
       body: `"${approval.title}" was ${status} by the client${approval.clientNote ? `: ${approval.clientNote.slice(0, 120)}` : ''}`,
       url: '/admin/approval',
       tag: `approval-${approval._id}`,
+      inApp: false, // listed in the admin panel as an unseen client response
     });
     return res.status(200).json({ approval });
   } catch (error) {

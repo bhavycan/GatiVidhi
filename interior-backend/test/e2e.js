@@ -303,7 +303,7 @@ const { ObjectId } = mongoose.Types;
     check('designer subscribes', (await designer.post('/push/subscribe', { role: 'admin', subscription: push.subscription('designer') })).status === 200);
     check('worker subscribes', (await worker.post('/push/subscribe', { role: 'worker', subscription: push.subscription('worker') })).status === 200);
     check('test push reaches the device', (await c1.post('/push/test', { role: 'user' })).data?.delivered === 1);
-    check('…and decrypts to the message', Boolean(await push.waitForPush('client1', (p) => p.tag === 'test')));
+    check('…and decrypts to the message', Boolean(await push.waitForPush('client1', (p) => p.tag === 'user:test')));
     await c1.post('/comment/create', { note: 'Paint is peeling', priorityLevel: 'high' });
     check('client ticket → owner push', Boolean(await push.waitForPush('owner', (p) => /ticket/i.test(p.title) && p.url === '/admin/tickets')));
     check('client ticket → designer on the project gets it too', Boolean(await push.waitForPush('designer', (p) => /ticket/i.test(p.title))));
@@ -375,6 +375,42 @@ const { ObjectId } = mongoose.Types;
     check('expired quotations cannot be sent', (await admin.post(`/quotation/${q2.data.quotation._id}/send`, {})).status === 400);
     check('designer list is scoped', ((await designer.get('/quotation/all')).data.quotations || []).every((x) => String(x.projectId._id) === alphaId));
     check('drafts can be deleted', (await admin.del(`/quotation/${q2.data.quotation._id}`)).status === 200);
+
+    section('Push ⇄ in-app sync');
+    const adminNotes = async (agent) => (await agent.get('/admin/notifications')).data;
+    const dNotes = await adminNotes(designer);
+    const qAct = (dNotes.activity || []).filter((a) => a.kind === 'quotation');
+    check('quotation responses become in-app activity for the team', qAct.length === 2 && qAct.every((a) => a.url === '/admin/quotations' && a.tag.startsWith('quotation-')), JSON.stringify(dNotes.activity));
+    check('badge count includes activity', dNotes.count === dNotes.notifications.length + dNotes.activity.length);
+    check('tickets and chat are not duplicated as activity', !(dNotes.activity || []).some((a) => /ticket/i.test(a.title) || a.url === '/admin/chat'));
+    check('seen needs a tag', (await designer.post('/push/seen', { role: 'admin' })).status === 400);
+    check('seen needs the role cookie', (await anon.post('/push/seen', { role: 'admin', tag: qAct[0]?.tag })).status === 401);
+    check('tapping a push → seen', (await designer.post('/push/seen', { role: 'admin', tag: qAct[0]?.tag })).status === 200);
+    const dLeft = (await adminNotes(designer)).activity.filter((a) => a.kind === 'quotation');
+    check('…clears exactly that in-app entry', dLeft.length === 1 && dLeft[0].tag !== qAct[0]?.tag, JSON.stringify(dLeft));
+    const ownerAct = (await adminNotes(admin)).activity.filter((a) => a.kind === 'quotation');
+    check('…only for the person who tapped it', ownerAct.length === 2);
+    check('dismiss one activity entry', (await admin.del(`/admin/notifications/activity/${ownerAct[0]._id}`)).status === 200
+      && !(await adminNotes(admin)).activity.some((a) => a._id === ownerAct[0]._id));
+    check("cannot dismiss someone else's entry", (await designer.del(`/admin/notifications/activity/${ownerAct[1]._id}`)).status === 200
+      && (await adminNotes(admin)).activity.some((a) => a._id === ownerAct[1]._id));
+    check('invalid activity id rejected', (await admin.del('/admin/notifications/activity/nope')).status === 400);
+    check('clear all activity', (await admin.post('/admin/notifications/activity/clear', {})).status === 200 && (await adminNotes(admin)).activity.length === 0);
+    check('approval response listed for the owner', (await adminNotes(admin)).notifications.some((n) => n.type === 'approval' && String(n.approvalId) === String(apId)));
+    await admin.post('/push/seen', { role: 'admin', tag: `approval-${apId}` });
+    check('tapping the approval push marks the response seen', !(await adminNotes(admin)).notifications.some((n) => n.type === 'approval' && String(n.approvalId) === String(apId)));
+    const cNotes = (await c1.get('/project/notifications')).data.notifications;
+    check('client notifications carry the push tag and deep link', cNotes.some((n) => n.type === 'quotation' && n.tag === `quotation-${alphaId}` && n.url === '/user/quotations'), JSON.stringify(cNotes.map((n) => [n.type, n.tag, n.url])));
+    check('the push carried the same tag, prefixed with the role', push.pushesFor('client1b').some((p) => p.tag === `user:quotation-${alphaId}`));
+    await c1.post('/push/seen', { role: 'user', tag: `user:quotation-${alphaId}` });
+    const cAfter = (await c1.get('/project/notifications')).data.notifications;
+    check('tapping a client push clears those notifications only', !cAfter.some((n) => n.type === 'quotation') && cAfter.some((n) => n.type === 'task'));
+    check("a client's tag cannot touch another project", (await c2.post('/push/seen', { role: 'user', tag: `task-${alphaId}` })).status === 200
+      && (await c1.get('/project/notifications')).data.notifications.some((n) => n.type === 'task'));
+    const wNotes = (await worker.get('/worker/notifications')).data.notifications || [];
+    check('worker notifications carry the push tag', wNotes.length > 0 && wNotes.every((n) => n.tag === `worker-${wDoc._id}`));
+    await worker.post('/push/seen', { role: 'worker', tag: `worker-${wDoc._id}` });
+    check('tapping a worker push marks them read', ((await worker.get('/worker/notifications')).data.notifications || []).every((n) => n.read));
 
     section('Invoices & receipts');
     const planDoc = await db.collection('payments').findOne({ projectId: new ObjectId(alphaId) });

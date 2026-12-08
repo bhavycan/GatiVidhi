@@ -9,6 +9,8 @@ const { approvalModel } = require("../models/approvalModel");
 const { workerUpdateModel } = require("../models/workerUpdateModel");
 const { reportModel } = require("../models/reportModel");
 const { paymentModel } = require("../models/paymentModel");
+const { adminNotificationModel } = require("../models/adminNotificationModel");
+const mongoose = require("mongoose");
 const sendEmail = require("../utils/emailNotification");
 const brand = require('../config/brand');
 const { createOtpStore } = require("../utils/otpStore");
@@ -259,7 +261,44 @@ module.exports.adminNotificationsController = async (req, res) => {
       });
     });
 
-    return res.status(200).json({ notifications, count: notifications.length });
+    // Recent activity: the in-app copies of pushes this admin received (utils/notify.js#notifyTeam).
+    const activity = await adminNotificationModel
+      .find({ adminId: req.admin._id, read: false })
+      .sort({ createdAt: -1 })
+      .limit(50)
+      .lean();
+
+    return res.status(200).json({
+      notifications,
+      activity: activity.map((a) => ({
+        _id: a._id, kind: a.kind, title: a.title, message: a.message, url: a.url, tag: a.tag, date: a.createdAt,
+      })),
+      count: notifications.length + activity.length,
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).send("Something went wrong");
+  }
+};
+
+// DELETE /admin/notifications/activity/:id — dismiss one activity entry.
+module.exports.dismissActivityController = async (req, res) => {
+  const { id } = req.params;
+  if (!mongoose.isValidObjectId(id)) return res.status(400).send("Invalid notification id");
+  try {
+    await adminNotificationModel.updateOne({ _id: id, adminId: req.admin._id }, { $set: { read: true } });
+    res.status(200).json({ message: "Dismissed" });
+  } catch (err) {
+    console.error(err);
+    res.status(500).send("Something went wrong");
+  }
+};
+
+// POST /admin/notifications/activity/clear — dismiss every activity entry of this admin.
+module.exports.clearActivityController = async (req, res) => {
+  try {
+    await adminNotificationModel.updateMany({ adminId: req.admin._id, read: false }, { $set: { read: true } });
+    res.status(200).json({ message: "Cleared" });
   } catch (err) {
     console.error(err);
     res.status(500).send("Something went wrong");

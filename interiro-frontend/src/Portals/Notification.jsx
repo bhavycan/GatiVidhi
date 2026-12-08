@@ -5,14 +5,16 @@ import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import axios from "axios";
 import { API_BASE } from '../config.js'
+import { clearSystemNotifications, onNotificationsChanged } from '../lib/push.js'
 
 const TYPE_STYLES = {
   update:   { icon: 'ri-refresh-line',           color: 'bg-[#883bbc] text-white',  label: 'Update',   path: '/user/update' },
-  task:     { icon: 'ri-task-line',               color: 'bg-blue-500 text-white',   label: 'Task',     path: '/user/profile' },
+  task:     { icon: 'ri-task-line',               color: 'bg-blue-500 text-white',   label: 'Task',     path: '/user/projectview' },
   ticket:   { icon: 'ri-ticket-line',             color: 'bg-green-500 text-white',  label: 'Ticket',   path: '/user/ticket' },
   report:   { icon: 'ri-file-text-line',          color: 'bg-orange-400 text-white', label: 'Report',   path: '/user/report' },
   approval: { icon: 'ri-checkbox-circle-line',    color: 'bg-amber-500 text-white',  label: 'Approval', path: '/user/approval' },
   payment:  { icon: 'ri-money-rupee-circle-line', color: 'bg-emerald-500 text-white', label: 'Payment', path: '/user/payments' },
+  quotation:{ icon: 'ri-file-list-3-line',        color: 'bg-pink-500 text-white',   label: 'Quotation', path: '/user/quotations' },
 }
 
 const Notification = ({ state, onClear }) => {
@@ -35,6 +37,8 @@ const Notification = ({ state, onClear }) => {
       } finally { setLoading(false); }
     };
     load();
+    // A push arrived while the panel is open: show it here too.
+    return onNotificationsChanged(load);
   }, []);
 
   // Notifications are removed server-side by id (the list is shown newest-first,
@@ -61,20 +65,24 @@ const Notification = ({ state, onClear }) => {
     try {
       await axios.post(`${API_BASE}/project/notifications/clear`, {}, { withCredentials: true });
       setNotifications([]);
+      clearSystemNotifications('user');
       closePanel(0);
     } catch {
       setClearing(false);
     }
   };
 
+  // Also takes the matching notification off the phone once no in-app entry with its tag is left.
   const handleRemove = (item) => {
-    setNotifications(prev => prev.filter(n => n !== item));
+    const rest = notifications.filter(n => n !== item);
+    setNotifications(rest);
     deleteNotification(item._id);
+    if (item.tag && !rest.some(n => n.tag === item.tag)) clearSystemNotifications('user', item.tag);
   };
 
   // Tapping a notification opens the related screen and dismisses it.
   const handleNotifClick = (item) => {
-    const path = TYPE_STYLES[item.type]?.path;
+    const path = item.url || TYPE_STYLES[item.type]?.path;
     handleRemove(item);
     if (onClear) onClear(Math.max(notifications.length - 1, 0));
     setNotification(false);

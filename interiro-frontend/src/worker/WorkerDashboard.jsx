@@ -6,7 +6,7 @@ import axios from 'axios';
 import Dropdown from '../templates/Dropdown';
 import Butterfly from '../templates/Butterfly';
 import { API_BASE } from '../config.js'
-import { disablePushOnLogout } from '../lib/push.js'
+import { disablePushOnLogout, onNotificationsChanged, clearSystemNotifications } from '../lib/push.js'
 import ImagePickerSheet from '../components/common/ImagePickerSheet'
 import { PushPrompt } from '../components/common/PushControls.jsx'
 
@@ -78,6 +78,7 @@ const WorkerDashboard = () => {
     try {
       await axios.post(`${API_BASE}/worker/notifications/read`, {}, { withCredentials: true });
       setNotifications([]);
+      clearSystemNotifications('worker');
     } catch {
       // keep the banner; the worker can dismiss again
     }
@@ -86,6 +87,8 @@ const WorkerDashboard = () => {
   useEffect(() => {
     fetchProfile();
     fetchNotifications();
+    // A push arrived or the app came back to the foreground: refresh the banner.
+    return onNotificationsChanged(fetchNotifications);
   }, []);
 
   const handleProjectSelect = async (projectName) => {

@@ -8,6 +8,7 @@
 // Either half can be missing: sending then silently does nothing. Sending never throws,
 // so callers can fire and forget. Dead subscriptions (uninstalled app, revoked permission)
 // are deleted when the push service reports them gone.
+const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const webpush = require('web-push');
 const { pushSubscriptionModel } = require('../models/pushSubscriptionModel');
@@ -34,12 +35,16 @@ const webPushEnabled = () => {
   return vapidReady;
 };
 
+// Web Push "Topic" (a newer push with the same topic replaces an undelivered one): at most
+// 32 URL-safe base64 characters, so tags are hashed rather than cut short.
+const topicFor = (tag) => crypto.createHash('sha256').update(String(tag)).digest('base64url').slice(0, 32);
+
 const sendWeb = async (sub, payload) => {
   try {
     await webpush.sendNotification(
       { endpoint: sub.key, keys: { p256dh: sub.keys?.p256dh, auth: sub.keys?.auth } },
       JSON.stringify(payload),
-      { TTL: 24 * 60 * 60, urgency: 'high', topic: payload.tag ? String(payload.tag).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32) : undefined }
+      { TTL: 24 * 60 * 60, urgency: 'high', topic: payload.tag ? topicFor(payload.tag) : undefined }
     );
     return 'ok';
   } catch (error) {
@@ -131,6 +136,9 @@ const pushConfig = () => ({
 });
 
 // payload: { title, body, url (hash route like '/user/update'), tag }
+// The tag the device sees is prefixed with the role ("user:quotation-…"), so the app can tell
+// whose notification it is (one phone can be signed in as client and as team member) and
+// clear the matching in-app entries with POST /push/seen.
 const sendPush = async (role, ownerIds, payload) => {
   try {
     const ids = [].concat(ownerIds || []).filter(Boolean);
@@ -139,7 +147,7 @@ const sendPush = async (role, ownerIds, payload) => {
     const subs = await pushSubscriptionModel.find({ role, ownerId: { $in: ids }, kind: { $in: kinds } }).lean();
     if (!subs.length) return 0;
 
-    const message = { title: payload.title || brand.appName, body: payload.body || '', url: payload.url || '/', tag: payload.tag || '' };
+    const message = { title: payload.title || brand.appName, body: payload.body || '', url: payload.url || '/', tag: payload.tag ? `${role}:${payload.tag}` : '' };
     const outcomes = await Promise.all(subs.map((sub) => (sub.kind === 'web' ? sendWeb(sub, message) : sendFcm(sub, message))));
 
     const gone = subs.filter((_, i) => outcomes[i] === 'gone').map((s) => s._id);

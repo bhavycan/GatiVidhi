@@ -14,6 +14,7 @@ const projectSchema = new Schema({
   notifications: [{
     type: { type: String, enum: ['update', 'task', 'ticket', 'report', 'approval', 'payment', 'quotation'] },
     message: { type: String },
+    tag: { type: String }, // same tag as the push sent with it (utils/notify.js)
     createdAt: { type: Date, default: Date.now },
     read: { type: Boolean, default: false }
   }],

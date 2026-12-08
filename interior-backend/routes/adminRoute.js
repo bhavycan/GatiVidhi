@@ -1,5 +1,5 @@
 const express = require("express");
-const { adminLogInController, adminLogOutController, adminNotificationsController, markNotificationsSeenController, adminProfileInfoController, updateAdminSelfController, sendAdminOtpController, verifyAdminOtpChangePasswordController, adminForgotPasswordSendOtpController, adminForgotPasswordResetController, dashboardStatsController } = require("../controllers/admin.controller");
+const { adminLogInController, adminLogOutController, adminNotificationsController, markNotificationsSeenController, dismissActivityController, clearActivityController, adminProfileInfoController, updateAdminSelfController, sendAdminOtpController, verifyAdminOtpChangePasswordController, adminForgotPasswordSendOtpController, adminForgotPasswordResetController, dashboardStatsController } = require("../controllers/admin.controller");
 const adminAuthentification = require("../middlewares/adminAuthentification");
 const { listTeamController, inviteMemberController, updateMemberController, resendCredentialsController, removeMemberController } = require("../controllers/team.controller");
 const { requireCapability } = require("../utils/teamAccess");
@@ -16,6 +16,8 @@ route.post('/reset-password', adminForgotPasswordResetController)
 route.post('/logout',adminAuthentification,adminLogOutController)
 route.get('/notifications', adminAuthentification, adminNotificationsController)
 route.post('/notifications/mark-seen', adminAuthentification, markNotificationsSeenController)
+route.post('/notifications/activity/clear', adminAuthentification, clearActivityController)
+route.delete('/notifications/activity/:id', adminAuthentification, dismissActivityController)
 route.get('/dashboard-stats', adminAuthentification, dashboardStatsController)
 route.get('/profile-info', adminAuthentification, adminProfileInfoController)
 route.post('/update-self', adminAuthentification, updateAdminSelfController)

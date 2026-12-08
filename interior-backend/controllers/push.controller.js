@@ -2,6 +2,7 @@ const { pushSubscriptionModel } = require('../models/pushSubscriptionModel');
 const { userModel } = require('../models/userModel');
 const { workerModel } = require('../models/workerModel');
 const { pushConfig, sendPush, webPushEnabled, nativePushEnabled } = require('../utils/push');
+const { markSeen } = require('../utils/notify');
 const brand = require('../config/brand');
 
 // The account behind the cookie of `role` (set by the role middleware in pushRoute.js).
@@ -84,6 +85,23 @@ module.exports.testPushController = async (req, res) => {
     res.status(200).json({ delivered });
   } catch (error) {
     console.error('[PUSH TEST]', error);
+    res.status(500).send('Something went wrong');
+  }
+};
+
+// POST /push/seen { role, tag } — a push was tapped: clear the in-app notifications behind it,
+// so the bell in the app matches what the person has already seen on the phone.
+module.exports.pushSeenController = async (req, res) => {
+  const { role, tag } = req.body;
+  if (typeof tag !== 'string' || !tag.trim()) return res.status(400).send('tag is required');
+  try {
+    const owner = role === 'admin' ? req.admin : { _id: await ownerIdFor(role, req) };
+    if (!owner._id) return res.status(404).send('Account not found');
+    // Devices see the tag prefixed with the role ("admin:quotation-…"); stored tags have no prefix.
+    await markSeen(role, owner, tag.trim().replace(/^(user|admin|worker):/, ''));
+    res.status(200).json({ seen: true });
+  } catch (error) {
+    console.error('[PUSH SEEN]', error);
     res.status(500).send('Something went wrong');
   }
 };

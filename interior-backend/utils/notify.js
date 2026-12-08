@@ -1,15 +1,20 @@
 // "Who hears about what": every event that should reach a person goes through here.
 //
 //   notifyClient(projectId, type, message)   → in-app notification on the project + push to the client
-//   notifyTeam(projectId, { title, body })   → push to owners/managers and the designers on that project
+//   notifyTeam(projectId, { title, body })   → in-app activity + push to owners/managers and the project's designers
 //   notifyWorker(workerId, message)          → in-app worker notification + push to the worker
 //
+// Push and in-app stay in step through the push `tag`: the in-app entry stores the same tag, and
+// `markSeen(role, ownerId, tag)` (called when a push is tapped) clears the in-app entries behind it.
 // All of them are safe to fire and forget: failures are logged, never thrown.
 const { projectModel } = require('../models/projectModel');
 const { adminModel } = require('../models/adminModel');
 const { workerModel } = require('../models/workerModel');
+const { adminNotificationModel } = require('../models/adminNotificationModel');
+const { approvalModel } = require('../models/approvalModel');
 const brand = require('../config/brand');
 const { sendPush } = require('./push');
+const { projectScope } = require('./teamAccess');
 
 // Where tapping the notification opens the client app, per notification type.
 const CLIENT_ROUTES = {
@@ -38,17 +43,20 @@ const log = (label) => (error) => console.error(`[NOTIFY ${label}]`, error?.mess
 
 // In-app notification (stored on the project) + push to the project's client.
 // `inApp: false` sends only the push (used for chat messages, which have their own unread badge).
+const clientTag = (type, projectId) => `${type}-${projectId}`;
+
 const notifyClient = async (projectId, type, message, { inApp = true, title } = {}) => {
   try {
+    const tag = clientTag(type, projectId);
     const project = inApp
-      ? await projectModel.findOneAndUpdate({ _id: projectId }, { $push: { notifications: { type, message } } }, { projection: { clientId: 1 } }).lean()
+      ? await projectModel.findOneAndUpdate({ _id: projectId }, { $push: { notifications: { type, message, tag } } }, { projection: { clientId: 1 } }).lean()
       : await projectModel.findById(projectId).select('clientId').lean();
     if (!project) return;
     sendPush('user', project.clientId, {
       title: title || CLIENT_TITLES[type] || brand.companyName,
       body: message,
       url: CLIENT_ROUTES[type] || '/user/profile',
-      tag: `${type}-${projectId}`,
+      tag,
     }).catch(log('CLIENT PUSH'));
   } catch (error) {
     log('CLIENT')(error);
@@ -65,10 +73,18 @@ const teamFor = async (projectId) => {
   return [...ids.values()];
 };
 
-// Push to the team of a project. `url` is an admin route; `exclude` skips one admin (the actor).
-const notifyTeam = async (projectId, { title, body, url = '/admin/profile', tag, exclude } = {}) => {
+// Push to the team of a project, plus an in-app activity entry for each of them.
+// `url` is an admin route; `exclude` skips one admin (the actor). `inApp: false` sends only the push,
+// for events the admin panel already lists on its own (open tickets, approval responses, chat).
+const notifyTeam = async (projectId, { title, body, url = '/admin/profile', tag, exclude, kind = 'activity', inApp = true } = {}) => {
   try {
     const ids = (await teamFor(projectId)).filter((id) => !exclude || String(id) !== String(exclude));
+    if (!ids.length) return;
+    if (inApp) {
+      await adminNotificationModel.insertMany(ids.map((adminId) => ({
+        adminId, projectId, kind, title: title || '', message: body || title || '', url, tag: tag || '',
+      })));
+    }
     await sendPush('admin', ids, { title, body, url, tag });
   } catch (error) {
     log('TEAM')(error);
@@ -77,11 +93,36 @@ const notifyTeam = async (projectId, { title, body, url = '/admin/profile', tag,
 
 const notifyWorker = async (workerId, message, { url = '/worker/profile' } = {}) => {
   try {
-    await workerModel.updateOne({ _id: workerId }, { $push: { notifications: { message } } });
-    await sendPush('worker', workerId, { title: brand.companyName, body: message, url, tag: `worker-${workerId}` });
+    const tag = `worker-${workerId}`;
+    await workerModel.updateOne({ _id: workerId }, { $push: { notifications: { message, tag } } });
+    await sendPush('worker', workerId, { title: brand.companyName, body: message, url, tag });
   } catch (error) {
     log('WORKER')(error);
   }
 };
 
-module.exports = { notifyClient, notifyTeam, notifyWorker, CLIENT_ROUTES };
+// A push with `tag` was tapped (or seen): clear what it stands for in the app, so the bell
+// and the phone's notification shade agree. Unknown or foreign tags simply match nothing.
+//   user   → removes the project's in-app notifications with that tag
+//   admin  → marks the admin's activity entries read; `approval-<id>` also marks that response seen
+//   worker → marks the worker's notifications read
+const markSeen = async (role, owner, tag) => {
+  const value = String(tag || '').slice(0, 120);
+  if (!value) return;
+  if (role === 'user') {
+    await projectModel.updateOne({ clientId: owner._id }, { $pull: { notifications: { tag: value } } });
+  } else if (role === 'admin') {
+    await adminNotificationModel.updateMany({ adminId: owner._id, tag: value, read: false }, { $set: { read: true } });
+    const approvalId = value.match(/^approval-([a-f0-9]{24})$/)?.[1];
+    if (approvalId) {
+      await approvalModel.updateOne(
+        { _id: approvalId, status: { $in: ['approved', 'rejected'] }, ...(await projectScope(owner)) },
+        { $set: { adminSeen: true } }
+      );
+    }
+  } else if (role === 'worker') {
+    await workerModel.updateOne({ _id: owner._id }, { $set: { 'notifications.$[n].read': true } }, { arrayFilters: [{ 'n.tag': value }] });
+  }
+};
+
+module.exports = { notifyClient, notifyTeam, notifyWorker, markSeen, CLIENT_ROUTES };

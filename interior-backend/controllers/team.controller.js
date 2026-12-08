@@ -8,6 +8,7 @@ const sendEmail = require('../utils/emailNotification');
 const generatePassword = require('../utils/passwordGenerator');
 const brand = require('../config/brand');
 const { removeSubscriptionsOf } = require('../utils/push');
+const { adminNotificationModel } = require('../models/adminNotificationModel');
 
 const ROLE_LABELS = { owner: 'Owner', manager: 'Project manager', designer: 'Designer' };
 const normalizeEmail = (email) => String(email || '').trim().toLowerCase();
@@ -162,6 +163,7 @@ module.exports.removeMemberController = async (req, res) => {
       projectModel.updateMany({ team: member._id }, { $pull: { team: member._id } }),
       adminModel.deleteOne({ _id: member._id }),
       removeSubscriptionsOf('admin', member._id),
+      adminNotificationModel.deleteMany({ adminId: member._id }),
     ]);
     res.status(200).send('Team member removed');
   } catch (error) {

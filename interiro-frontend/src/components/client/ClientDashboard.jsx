@@ -18,6 +18,7 @@ import axios from 'axios';
 import { useNavigate } from 'react-router-dom';
 import { API_BASE } from '../../config.js'
 import { PushPrompt } from '../common/PushControls.jsx'
+import { onNotificationsChanged } from '../../lib/push.js'
 import { DemoWelcome } from '../../context/DemoTourContext.jsx'
 
 
@@ -64,6 +65,8 @@ const { showPopcard, popcard } = usePopcard();
     useEffect(()=>{
             fetchProfile()
             fetchNotifCount()
+            // A push arrived or the app came back to the foreground: refresh the bell.
+            return onNotificationsChanged(fetchNotifCount)
     },[])
 
     const parent = useRef(null)
