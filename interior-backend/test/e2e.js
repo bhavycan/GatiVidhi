@@ -189,6 +189,17 @@ const { ObjectId } = mongoose.Types;
     wf.append('projectId', betaId);
     check('worker cannot post to unassigned project', (await worker.postForm('/worker/update', wf)).status === 403);
 
+    section('Profile photos');
+    const photoForm = (type, name, bytes = 10) => { const f = new FormData(); f.append('avatar', new Blob([Buffer.alloc(bytes)], { type }), name); return f; };
+    check('photo upload needs a login', (await anon.postForm('/user/avatar', photoForm('image/png', 'a.png'))).status === 401);
+    check('photo is required', (await c1.postForm('/user/avatar', new FormData())).status === 400);
+    check('only images are accepted', (await worker.postForm('/worker/avatar', photoForm('application/pdf', 'a.pdf'))).status === 400);
+    check('photos over 5 MB are refused', (await admin.postForm('/admin/avatar', photoForm('image/jpeg', 'big.jpg', 5 * 1024 * 1024 + 1))).status === 400);
+    await db.collection('users').updateOne({ email: 'client.one@test.com' }, { $set: { avatarUrl: 'https://example.com/old.png' } });
+    check('profile returns the photo', (await c1.get('/user/profile')).data.user?.avatarUrl === 'https://example.com/old.png');
+    check('photo removed', (await c1.del('/user/avatar')).status === 200 && (await c1.get('/user/profile')).data.user?.avatarUrl === null);
+    check('team and worker profiles include the field', (await admin.get('/admin/profile-info')).data.admin?.avatarUrl === null && (await worker.get('/worker/profile')).data.worker?.avatarUrl === null);
+
     section('Team accounts');
     const ownerProfile = (await admin.get('/admin/profile-info')).data;
     check('seeded admin is the owner', ownerProfile.admin?.teamRole === 'owner' && ownerProfile.permissions?.manageTeam === true, JSON.stringify(ownerProfile));
@@ -240,6 +251,9 @@ const { ObjectId } = mongoose.Types;
     check('team lists the library with its categories', lib.status === 200 && Array.isArray(lib.data.images) && lib.data.categories?.includes('Mandir / Pooja room') && lib.data.aiEnabled === false, JSON.stringify(lib.data));
     check('clients cannot open the library', (await c1.get('/ai-image')).status === 401);
     check('generate needs a description', (await admin.post('/ai-image/generate', { prompt: '' })).status === 400);
+    check('photo of the space must be an image', (await admin.post('/ai-image/generate', { prompt: 'Modular kitchen', spaceImage: 'data:text/html;base64,PGI+' })).status === 400);
+    check('photo of the space or a saved image, not both', (await admin.post('/ai-image/generate', { prompt: 'Modular kitchen', spaceImage: tinyPng, baseImageId: '64b000000000000000000000' })).status === 400);
+    check('a valid photo of the space is accepted (then 503 without AI_API_KEY)', (await admin.post('/ai-image/generate', { prompt: 'Modular kitchen', spaceImage: tinyPng })).status === 503);
     check('generate without AI_API_KEY → 503', (await admin.post('/ai-image/generate', { prompt: 'White marble mandir', category: 'Mandir / Pooja room' })).status === 503);
     check('save needs a real image', (await admin.post('/ai-image', { image: 'data:text/html;base64,PGI+', category: 'Kitchen' })).status === 400);
     check('save needs a known category', (await admin.post('/ai-image', { image: tinyPng, category: 'Garage' })).status === 400);

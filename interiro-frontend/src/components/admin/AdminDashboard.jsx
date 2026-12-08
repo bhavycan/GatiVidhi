@@ -2,6 +2,7 @@ import moment from 'moment'
 import { useRef, useState, useEffect } from 'react'
 import Butterfly from '../../templates/Butterfly';
 import AdminNavbar from '../../templates/AdminNavbar';
+import { Avatar } from '../common/Avatar.jsx';
 import NotificationPanel from '../../templates/NotificationPanel';
 import { AnimatePresence, motion } from 'motion/react';
 import axios from 'axios';
@@ -113,7 +114,10 @@ const AdminDashboard = () => {
         <div className='max-w-3xl mx-auto'>
 
           <header>
-            <div className="title w-full text-4xl md:text-5xl font-semibold tracking-tight mt-[6%] flex gap-[3%]">
+            <div className="title w-full text-4xl md:text-5xl font-semibold tracking-tight mt-[6%] flex items-center gap-[3%]">
+              <button onClick={() => navigate('/admin/account')} aria-label='My profile' className='shrink-0 rounded-full active:scale-95 transition-transform'>
+                <Avatar url={admin?.avatarUrl} name={admin?.name} size={44} />
+              </button>
               <h1>Hi</h1>
               <h1 className='text-white'>{adminName || '…'} <span className='inline-block text-black'>!</span></h1>
             </div>

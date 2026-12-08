@@ -7,7 +7,7 @@ const generatePassword = require('../utils/passwordGenerator');
 const sendEmail = require('../utils/emailNotification');
 const brand = require('../config/brand');
 const { createOtpStore } = require('../utils/otpStore');
-const { splitMedia, uploadMediaFiles } = require('../utils/cloudinary');
+const { splitMedia, uploadMediaFiles, deleteCloudinaryUrls } = require('../utils/cloudinary');
 const { signToken, setAuthCookie, clearAuthCookie, revokeToken } = require('../utils/authTokens');
 const { notifyTeam, notifyWorker } = require('../utils/notify');
 const { removeSubscriptionsOf } = require('../utils/push');
@@ -101,8 +101,9 @@ module.exports.deleteWorkerController = async (req, res) => {
   if (!id) return res.status(400).send('Worker id is required');
 
   try {
-    await workerModel.findByIdAndDelete(id);
+    const removed = await workerModel.findByIdAndDelete(id).select('avatarUrl').lean();
     await removeSubscriptionsOf('worker', id);
+    if (removed?.avatarUrl) deleteCloudinaryUrls([removed.avatarUrl]).catch(() => {});
     res.status(200).send('Worker deleted');
   } catch (err) {
     console.error(err);

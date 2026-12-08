@@ -195,13 +195,20 @@ and notifies the client. The cron runs without `force` (once per ISO week, only 
 the admin's "Generate report" uses `force` (falls back to the last 7 days of updates).
 
 **AI Aspiration** (`/ai-image`, `controllers/aiImage.controller.js`, page `/admin/ai-aspiration`) — firm-wide library of
-AI interior images. `POST /ai-image/generate {prompt, category, style, baseImageId?}` returns a base64 preview only
+AI interior images. `POST /ai-image/generate {prompt, category, style, baseImageId?, spaceImage?}` returns a base64 preview only
 (`generateInteriorImage` in `config/gemini.js`, `GEMINI_IMAGE_MODEL` → `GEMINI_IMAGE_FALLBACK_MODEL`; with `baseImageId`
-it edits that image); `POST /ai-image` saves it to Cloudinary (`gatividhi/ai-aspiration`) with a category from
+it edits that image; with `spaceImage` — an optional data-URL photo of the client's empty space, shrunk to 1536 px in the
+app — it designs that exact room, keeping its architecture and camera angle); `POST /ai-image` saves it to Cloudinary (`gatividhi/ai-aspiration`) with a category from
 `AI_IMAGE_CATEGORIES`; `PATCH /ai-image/:id` (title, category, prompt, or a new `image`), `DELETE /ai-image/:id`.
 Every team role may view, generate and save; owners/managers manage every image, designers only their own.
 `/ai-image` has a 12 MB JSON limit (base64 images) and `/generate` is rate limited (30 per 15 min per IP).
 Image models need billing on the Gemini key: on the Free Tier the quota is 0 (`isNoQuota`), which `/generate` reports as 503.
+
+**Profile photos** (`utils/avatar.js`) — `avatarUrl` on `user`, `admin` and `worker`. `POST /user|admin|worker/avatar`
+(multipart `avatar`, JPEG/PNG/WebP ≤ 5 MB → Cloudinary `gatividhi/avatars`, 400×400 face crop, old photo deleted) and
+`DELETE /<role>/avatar`. Deleting a client, worker or team member deletes their photo. App: `components/common/Avatar.jsx`
+(`Avatar` shows the photo or initials; `AvatarPicker` on the profile pages shrinks the photo to 1024 px before upload);
+dashboards show it next to the greeting, the admin menu next to the name.
 
 **Errors** — controllers answer with plain text (`res.send('…')`) or `{ message }`; the frontend's
 `errorMessage(err)` handles both. Multer errors become 400s in the global error handler.
@@ -248,6 +255,8 @@ every related collection and Cloudinary asset and unassigns workers. Use it for 
 - **Feedback UI**: `usePopcard().showPopcard(msg, ok, ms)` shows the top banner; with a duration it's a timed
   toast and is shown for both success (`ok=true`) and errors (`ok=false`); `showPopcard('', false)` hides it.
   Several admin pages instead use a local bottom `Toast` portal.
+- **Android back button** (`lib/backButton.js`): on a dashboard or the home page it closes the app, on a login page it
+  goes home, elsewhere it goes back (or to the section's dashboard). Open menus register `onBack(handler)` to close first.
 - **Unread badges**: `AdminMsgContext` / `ClientMsgContext` hold a `/dm` socket only while inside their section.
 - **Page skeleton** (copy an existing page): full-screen `relative overflow-hidden` wrapper, fixed menu button
   top-right (`AdminNavbar` / `Navbar` slide-in), background `/images/background.png` + `<Butterfly parent={ref}>`,

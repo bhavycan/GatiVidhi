@@ -5,6 +5,7 @@ import axios from 'axios'
 import Navbar from '../../templates/Navbar'
 import { API_BASE } from '../../config.js'
 import { PushSettings } from '../common/PushControls.jsx'
+import { AvatarPicker } from '../common/Avatar.jsx'
 
 const Field = ({ icon, label, value, editing, name, onChange, type = 'text', disabled = false }) => (
   <div className='w-full'>
@@ -178,9 +179,8 @@ const ClientProfile = () => {
             </div>
             <div className='w-full flex items-center mt-[4%] pb-4 border-b-2 border-white justify-between'>
               <div className='flex items-center gap-3'>
-                <div className='w-12 h-12 rounded-full bg-[#f3a9de] border-2 border-[#883bbc] flex items-center justify-center shrink-0'>
-                  <i className='ri-user-3-line text-2xl text-[#883bbc]'></i>
-                </div>
+                <AvatarPicker role='user' url={user.avatarUrl} name={user.name} size={60}
+                  onChange={(avatarUrl) => setUser(prev => ({ ...prev, avatarUrl }))} />
                 <div>
                   <p className='font-bold text-base leading-tight'>{user.name || '—'}</p>
                   <p className='text-xs text-white opacity-70 font-medium'>{user.email}</p>

@@ -46,11 +46,20 @@ module.exports.listAiImagesController = async (req, res) => {
 };
 
 // Returns a preview only; nothing is stored until the image is saved.
+// Optional `spaceImage` (data URL): a photo of the empty / unfinished space to design, so the
+// result keeps that room's walls, windows and camera angle. `baseImageId` edits a saved image instead.
 module.exports.generateAiImageController = async (req, res) => {
   const prompt = text(req.body.prompt, 1000);
   const category = AI_IMAGE_CATEGORIES.includes(req.body.category) ? req.body.category : '';
   const style = text(req.body.style, 60);
   if (prompt.length < 3) return res.status(400).send('Describe the image you want');
+  let spaceImage = null;
+  if (req.body.spaceImage) {
+    if (req.body.baseImageId) return res.status(400).send('Use either a photo of the space or a saved image, not both');
+    const file = parseImage(req.body.spaceImage);
+    if (!file) return res.status(400).send('The photo of the space must be a PNG, JPEG or WebP image up to 8 MB');
+    spaceImage = { data: file.buffer.toString('base64'), mimeType: file.mimetype };
+  }
   if (!process.env.AI_API_KEY) return res.status(503).send('AI image generation is not set up on the server (AI_API_KEY)');
 
   try {
@@ -66,7 +75,7 @@ module.exports.generateAiImageController = async (req, res) => {
       };
     }
 
-    const image = await generateInteriorImage({ prompt, category, style, baseImage });
+    const image = await generateInteriorImage({ prompt, category, style, baseImage, spaceImage });
     res.status(200).json({ image: `data:${image.mimeType};base64,${image.data}` });
   } catch (error) {
     if (error instanceof NoImageError) return res.status(422).send(error.message);

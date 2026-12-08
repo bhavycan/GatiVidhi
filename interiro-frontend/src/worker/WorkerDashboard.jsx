@@ -9,6 +9,7 @@ import { API_BASE } from '../config.js'
 import { disablePushOnLogout } from '../lib/push.js'
 import ImagePickerSheet from '../components/common/ImagePickerSheet'
 import { PushPrompt } from '../components/common/PushControls.jsx'
+import { Avatar } from '../components/common/Avatar.jsx'
 
 // Wrapper that shows a Camera / Gallery picker sheet on click
 const PickerButton = ({ onChange, multiple = false, className, children }) => {
@@ -247,7 +248,10 @@ const WorkerDashboard = () => {
 
           {/* Header */}
           <header className='shrink-0'>
-            <div className='title w-full text-4xl md:text-5xl font-semibold tracking-tight mt-[6%] flex gap-[3%]'>
+            <div className="title w-full text-4xl md:text-5xl font-semibold tracking-tight mt-[6%] flex items-center gap-[3%]">
+              <button onClick={() => navigate('/worker/account')} aria-label='My profile' className='shrink-0 rounded-full active:scale-95 transition-transform'>
+                <Avatar url={workerInfo?.avatarUrl} name={workerInfo?.name} size={44} />
+              </button>
               <h1>Hi</h1>
               <h1 className='text-white'>{workerInfo?.name || 'Worker'} <span className='inline-block text-black'>!</span></h1>
             </div>

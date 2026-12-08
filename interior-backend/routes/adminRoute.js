@@ -1,3 +1,6 @@
+const { avatarControllers } = require('../utils/avatar');
+const { adminModel } = require('../models/adminModel');
+const upload = require('../config/multer');
 const express = require("express");
 const { adminLogInController, adminLogOutController, adminNotificationsController, markNotificationsSeenController, adminProfileInfoController, updateAdminSelfController, sendAdminOtpController, verifyAdminOtpChangePasswordController, adminForgotPasswordSendOtpController, adminForgotPasswordResetController, dashboardStatsController } = require("../controllers/admin.controller");
 const adminAuthentification = require("../middlewares/adminAuthentification");
@@ -28,6 +31,11 @@ route.post('/team', adminAuthentification, requireCapability('manageTeam'), invi
 route.patch('/team/:id', adminAuthentification, requireCapability('manageTeam'), updateMemberController)
 route.post('/team/:id/reset-password', adminAuthentification, requireCapability('manageTeam'), resendCredentialsController)
 route.delete('/team/:id', adminAuthentification, requireCapability('manageTeam'), removeMemberController)
+
+// Profile photo (utils/avatar.js)
+const adminAvatar = avatarControllers(adminModel, (req) => ({ email: req.admin.email }), 'ADMIN');
+route.post('/avatar', adminAuthentification, upload.single('avatar'), adminAvatar.upload);
+route.delete('/avatar', adminAuthentification, adminAvatar.remove);
 
 module.exports = route;
 

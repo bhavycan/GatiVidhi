@@ -12,6 +12,7 @@ const { signToken, setAuthCookie, clearAuthCookie, revokeToken } = require("../u
 const { deleteProjectCascade } = require("../utils/projectCleanup");
 const { projectScope } = require('../utils/teamAccess');
 const { removeSubscriptionsOf } = require('../utils/push');
+const { deleteCloudinaryUrls } = require('../utils/cloudinary');
 
 const otpStore = createOtpStore();
 
@@ -87,6 +88,7 @@ module.exports.userDeleteController = async (req, res) => {
 
     await userModel.deleteOne({ _id: id });
     await removeSubscriptionsOf('user', id);
+    if (user.avatarUrl) deleteCloudinaryUrls([user.avatarUrl]).catch(() => {});
     console.log(`[CLIENT DELETE] Client ${user.name} (${id}) and all related data deleted`);
     res.status(200).send("Client and all related data deleted successfully");
   } catch (error) {
