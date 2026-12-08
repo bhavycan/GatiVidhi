@@ -324,6 +324,15 @@ every related collection and Cloudinary asset and unassigns workers. Use it for 
 - Android WebView scales text with the phone's font-size setting; `index.css` gives inputs `min-width: 0` so icon + input +
   button rows don't overflow. Check new forms with a large system font.
 - `npm run lint` still reports react-hooks/exhaustive-deps *warnings* for mount-only effects.
+- Security: both `package.json`s pin vulnerable transitive packages with `overrides` (backend `ws`, `uuid`, `unzipper`;
+  frontend `ws`, `tar`, `glob`, `minimatch`) — re-run `npm audit --omit=dev` after dependency changes. The backend still
+  reports 5 moderate advisories inside exceljs's zip writer (`archiver` → `glob` ignore patterns), which never sees user
+  input. The Android app turns off backup and device transfer of its data (`allowBackup="false"`,
+  `res/xml/data_extraction_rules.xml`) so login cookies are never copied to another device. Nothing secret is built
+  into the app: `VITE_*` values are public, and the only key in the APK is the Firebase Android key from
+  `google-services.json` (restrict it to the app's package + signing SHA-1 in Google Cloud Console).
+- Releases: bump `versionCode`/`versionName` in `android/app/build.gradle` for every Play upload; signed APK/AAB copies
+  are kept outside the repo in `Desktop/GatiVidhi-main/releases/<version>/`.
 - App-level safety nets: `ErrorBoundary` (friendly crash/offline-chunk screen) and `OfflineBanner` wrap all routes in `App.jsx`.
 - Icons come from the local `remixicon` npm package (works offline in the native app).
 - Currency is fixed to ₹ / en-IN formatting.
