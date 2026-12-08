@@ -10,7 +10,8 @@ const sendEmail = require('../utils/emailNotification');
 const { nextDocumentNumber } = require('../utils/documentNumbers');
 const { notifyClient, notifyTeam } = require('../utils/notify');
 const { projectScope } = require('../utils/teamAccess');
-const { renderQuotationPdf, sendPdf, quotationNumber, money } = require('../utils/pdfDocuments');
+const { describeQuotation, quotationNumber, money } = require('../utils/pdfDocuments');
+const { documentFormat, sendDocument } = require('../utils/officeDocuments');
 
 const CLIENT_VISIBLE = ['sent', 'accepted', 'rejected'];
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -269,16 +270,18 @@ module.exports.deleteQuotationController = async (req, res) => {
   }
 };
 
-// GET /quotation/:id/pdf
+// GET /quotation/:id/pdf[?format=pdf|xlsx|docx]
 module.exports.quotationPdfController = async (req, res) => {
+  const format = documentFormat(req.query.format);
+  if (!format) return res.status(400).send('Unknown format — use pdf, xlsx or docx');
   try {
     const quotation = await quotationModel.findById(req.params.id).lean();
     if (!quotation) return res.status(404).send('Quotation not found');
     const { project, client } = await loadForPdf(quotation);
-    sendPdf(res, await renderQuotationPdf({ quotation, project, client }), `Quotation-${quotationNumber(quotation)}.pdf`);
+    await sendDocument(res, describeQuotation({ quotation, project, client }), format);
   } catch (error) {
-    console.error('[QUOTATION PDF]', error);
-    res.status(500).send('Could not create the PDF');
+    console.error('[QUOTATION DOCUMENT]', error);
+    res.status(500).send('Could not create the document');
   }
 };
 
@@ -321,17 +324,19 @@ module.exports.myQuotationsController = async (req, res) => {
   }
 };
 
-// GET /quotation/my/:id/pdf
+// GET /quotation/my/:id/pdf[?format=pdf|xlsx|docx]
 module.exports.myQuotationPdfController = async (req, res) => {
+  const format = documentFormat(req.query.format);
+  if (!format) return res.status(400).send('Unknown format — use pdf, xlsx or docx');
   try {
     const { quotation, project, user } = await ownQuotation(req);
     if (!quotation) return res.status(404).send('Quotation not found');
     const client = await userModel.findById(user._id).select('name email phone').lean();
     const fullProject = await projectModel.findById(project._id).select('projectName squareFeet').lean();
-    sendPdf(res, await renderQuotationPdf({ quotation, project: fullProject, client }), `Quotation-${quotationNumber(quotation)}.pdf`);
+    await sendDocument(res, describeQuotation({ quotation, project: fullProject, client }), format);
   } catch (error) {
-    console.error('[QUOTATION MY PDF]', error);
-    res.status(500).send('Could not create the PDF');
+    console.error('[QUOTATION MY DOCUMENT]', error);
+    res.status(500).send('Could not create the document');
   }
 };
 

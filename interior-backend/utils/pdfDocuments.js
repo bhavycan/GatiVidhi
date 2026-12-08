@@ -299,7 +299,16 @@ const drawFooters = (doc, note) => {
 
 const clientLines = (client) => [client?.email, client?.phone].filter(Boolean);
 
-// ── Quotation ───────────────────────────────────────────────────────────────
+// ── Document descriptions ───────────────────────────────────────────────────
+// Each document is described once, independent of file type; renderPdf (here) and
+// renderXlsx / renderDocx (utils/officeDocuments.js) draw the same description, so the
+// PDF, Excel and Word versions always show the same numbers.
+//
+// { filename, docTitle, heading, meta: [[label, value]], parties: [{ label, title, lines }],
+//   columns: [{ key, label, width (PDF points), align, bold, type: 'money'|'number' }],
+//   rows: [{ ...formatted strings, values: { key: raw number }, sub } | { section, right, rightValue }],
+//   totals: [[label, formatted, raw]], words, blocks: [{ heading, paragraphs, numbered }],
+//   banner: { title, note } | null, stamp: { text, color } | null, footer }
 
 const quotationNumber = (q) => (q.revision > 1 ? `${q.number} (Rev ${q.revision})` : q.number);
 
@@ -315,79 +324,84 @@ const groupedRows = (items) => {
   const rows = [];
   let n = 0;
   groups.forEach((list, room) => {
-    if (room) rows.push({ section: room, right: money(list.reduce((s, i) => s + (i.amount || 0), 0)) });
+    if (room) {
+      const roomTotal = list.reduce((s, i) => s + (i.amount || 0), 0);
+      rows.push({ section: room, right: money(roomTotal), rightValue: roomTotal });
+    }
     list.forEach((item) => {
       n += 1;
-      rows.push({ n: String(n), description: item.description, qty: qty(item.quantity), unit: item.unit || '', rate: money(item.rate), amount: money(item.amount) });
+      rows.push({
+        n: String(n),
+        description: item.description,
+        qty: qty(item.quantity),
+        unit: item.unit || '',
+        rate: money(item.rate),
+        amount: money(item.amount),
+        values: { n, qty: Number(item.quantity) || 0, rate: Number(item.rate) || 0, amount: Number(item.amount) || 0 },
+      });
     });
   });
   return rows;
 };
 
-const renderQuotationPdf = async ({ quotation, project, client }) => {
+const STATUS_STAMPS = {
+  draft: { text: 'DRAFT', color: MUTED },
+  superseded: { text: 'REVISED', color: MUTED },
+  rejected: { text: 'DECLINED', color: '#dc2626' },
+};
+
+const describeQuotation = ({ quotation, project, client }) => {
   const number = quotationNumber(quotation);
-  const doc = createDoc(`Quotation ${number}`);
-  drawHeader(doc, {
-    title: 'QUOTATION',
-    logo: await loadLogo(),
+  const totals = [['Subtotal', money(quotation.subtotal), quotation.subtotal]];
+  if (quotation.discount > 0) totals.push(['Discount', `− ${money(quotation.discount)}`, -quotation.discount]);
+  if (quotation.taxPercent > 0) totals.push([`GST @ ${qty(quotation.taxPercent)}%`, money(quotation.taxAmount), quotation.taxAmount]);
+  totals.push(['Total', money(quotation.total), quotation.total]);
+
+  return {
+    filename: `Quotation-${number}`,
+    docTitle: `Quotation ${number}`,
+    heading: 'QUOTATION',
     meta: [
       ['No.', number],
       ['Date', formatDate(quotation.sentAt || quotation.createdAt)],
       ['Valid until', formatDate(quotation.validUntil)],
     ],
-  });
-
-  drawPartyBoxes(doc, [
-    { label: 'Prepared for', title: client?.name, lines: clientLines(client) },
-    {
-      label: 'Project',
-      title: project?.projectName,
-      lines: [quotation.title, project?.squareFeet ? `${qty(project.squareFeet)} sq ft` : null, quotation.createdByName ? `Prepared by ${quotation.createdByName}` : null],
-    },
-  ]);
-
-  drawTable(doc, [
-    { key: 'n', label: '#', width: 26 },
-    { key: 'description', label: 'Description', width: 229 },
-    { key: 'qty', label: 'Qty', width: 50, align: 'right' },
-    { key: 'unit', label: 'Unit', width: 45 },
-    { key: 'rate', label: 'Rate', width: 80, align: 'right' },
-    { key: 'amount', label: 'Amount', width: CONTENT_WIDTH - 430, align: 'right', bold: true },
-  ], groupedRows(quotation.items));
-
-  const totals = [['Subtotal', money(quotation.subtotal)]];
-  if (quotation.discount > 0) totals.push(['Discount', `− ${money(quotation.discount)}`]);
-  if (quotation.taxPercent > 0) totals.push([`GST @ ${qty(quotation.taxPercent)}%`, money(quotation.taxAmount)]);
-  totals.push(['Total', money(quotation.total)]);
-  drawTotals(doc, totals);
-
-  ensureSpace(doc, 30);
-  doc.font('medium').fontSize(8.5).fillColor(INK).text(amountInWords(quotation.total), PAGE.margin, doc.y, { width: CONTENT_WIDTH, align: 'right' });
-  doc.moveDown(1.2);
-
-  if (quotation.notes) drawParagraphBlock(doc, 'Notes', [quotation.notes]);
-  drawParagraphBlock(doc, 'Terms & conditions', quotation.terms || [], { numbered: true });
-
-  if (quotation.status === 'accepted') {
-    ensureSpace(doc, 50);
-    const y = doc.y;
-    doc.roundedRect(PAGE.margin, y, CONTENT_WIDTH, 40, 6).fill('#ecfdf5');
-    doc.font('bold').fontSize(9.5).fillColor('#047857')
-      .text(`Accepted by ${client?.name || 'the client'} on ${formatDate(quotation.respondedAt)}`, PAGE.margin + 12, y + 8, { width: CONTENT_WIDTH - 24 });
-    if (quotation.clientNote) doc.font('regular').fontSize(8.5).text(`“${quotation.clientNote}”`, PAGE.margin + 12, doc.y, { width: CONTENT_WIDTH - 24, height: 14, ellipsis: true });
-    doc.y = y + 50;
-  }
-
-  if (quotation.status === 'draft') drawStamp(doc, 'DRAFT', MUTED);
-  if (quotation.status === 'superseded') drawStamp(doc, 'REVISED', MUTED);
-  if (quotation.status === 'rejected') drawStamp(doc, 'DECLINED', '#dc2626');
-  drawFooters(doc, `${brand.companyName} · Quotation ${number} · Generated with ${brand.appName}`);
-  return toBuffer(doc);
+    parties: [
+      { label: 'Prepared for', title: client?.name, lines: clientLines(client) },
+      {
+        label: 'Project',
+        title: project?.projectName,
+        lines: [quotation.title, project?.squareFeet ? `${qty(project.squareFeet)} sq ft` : null, quotation.createdByName ? `Prepared by ${quotation.createdByName}` : null].filter(Boolean),
+      },
+    ],
+    columns: [
+      { key: 'n', label: '#', width: 26 },
+      { key: 'description', label: 'Description', width: 229 },
+      { key: 'qty', label: 'Qty', width: 50, align: 'right', type: 'number' },
+      { key: 'unit', label: 'Unit', width: 45 },
+      { key: 'rate', label: 'Rate', width: 80, align: 'right', type: 'money' },
+      { key: 'amount', label: 'Amount', width: CONTENT_WIDTH - 430, align: 'right', bold: true, type: 'money' },
+    ],
+    rows: groupedRows(quotation.items),
+    totals,
+    words: amountInWords(quotation.total),
+    blocks: [
+      { heading: 'Notes', paragraphs: [quotation.notes].filter(Boolean) },
+      { heading: 'Terms & conditions', paragraphs: (quotation.terms || []).filter(Boolean), numbered: true },
+    ].filter((b) => b.paragraphs.length),
+    banner: quotation.status === 'accepted'
+      ? {
+          title: `Accepted by ${client?.name || 'the client'} on ${formatDate(quotation.respondedAt)}`,
+          note: quotation.clientNote ? `“${quotation.clientNote}”` : '',
+        }
+      : null,
+    stamp: STATUS_STAMPS[quotation.status] || null,
+    footer: `${brand.companyName} · Quotation ${number} · Generated with ${brand.appName}`,
+  };
 };
 
-// ── Invoice / payment receipt (one installment of a payment plan) ──────────
-
-const renderInstallmentPdf = async ({ plan, installment, project, client }) => {
+// Invoice / payment receipt (one installment of a payment plan).
+const describeInstallment = ({ plan, installment, project, client }) => {
   const isReceipt = installment.status === 'paid';
   const ordered = [...plan.installments].sort((a, b) => new Date(a.dueDate) - new Date(b.dueDate));
   const position = ordered.findIndex((i) => String(i._id) === String(installment._id)) + 1;
@@ -395,61 +409,93 @@ const renderInstallmentPdf = async ({ plan, installment, project, client }) => {
     .filter((i) => i.status === 'paid' && String(i._id) !== String(installment._id))
     .reduce((sum, i) => sum + i.amount, 0);
   const paidIncludingThis = paidBefore + (isReceipt ? installment.amount : 0);
+  const balanceAfter = Math.max(plan.totalAmount - paidBefore - installment.amount, 0);
   const number = isReceipt ? installment.receiptNumber : installment.invoiceNumber;
+  const kind = isReceipt ? 'Receipt' : 'Invoice';
 
-  const doc = createDoc(`${isReceipt ? 'Receipt' : 'Invoice'} ${number}`);
-  drawHeader(doc, {
-    title: isReceipt ? 'PAYMENT RECEIPT' : 'INVOICE',
-    logo: await loadLogo(),
+  const blocks = isReceipt
+    ? [{
+        heading: 'Thank you',
+        paragraphs: [`We have received ${money(installment.amount)} towards your project. Total received so far: ${money(paidIncludingThis)} of ${money(plan.totalAmount)}.`],
+      }]
+    : [{
+        heading: 'How to pay',
+        paragraphs: brand.paymentDetails.length ? brand.paymentDetails : [
+          `Please contact ${brand.companyName}${brand.supportPhone ? ` on ${brand.supportPhone}` : ''} for payment details.`,
+        ],
+      }];
+  if (brand.invoiceNote) blocks.push({ heading: 'Note', paragraphs: [brand.invoiceNote] });
+
+  return {
+    filename: `${kind}-${number}`,
+    docTitle: `${kind} ${number}`,
+    heading: isReceipt ? 'PAYMENT RECEIPT' : 'INVOICE',
     meta: isReceipt
       ? [['No.', number], ['Received on', formatDate(installment.paidAt)], ...(installment.invoiceNumber ? [['Against invoice', installment.invoiceNumber]] : [])]
       : [['No.', number], ['Date', formatDate(new Date())], ['Due date', formatDate(installment.dueDate)]],
-  });
+    parties: [
+      { label: isReceipt ? 'Received from' : 'Bill to', title: client?.name, lines: clientLines(client) },
+      { label: 'Project', title: project?.projectName, lines: [`Total project value ${money(plan.totalAmount)}`] },
+    ],
+    columns: [
+      { key: 'n', label: '#', width: 26 },
+      { key: 'description', label: 'Description', width: 309 },
+      { key: 'date', label: isReceipt ? 'Paid on' : 'Due on', width: 80 },
+      { key: 'amount', label: 'Amount', width: CONTENT_WIDTH - 415, align: 'right', bold: true, type: 'money' },
+    ],
+    rows: [{
+      n: '1',
+      description: `Installment ${position} of ${ordered.length} — ${project?.projectName || 'Interior project'}`,
+      sub: installment.notes || '',
+      date: formatDate(isReceipt ? installment.paidAt : installment.dueDate),
+      amount: money(installment.amount),
+      values: { n: 1, amount: installment.amount },
+    }],
+    totals: [
+      ['Project value', money(plan.totalAmount), plan.totalAmount],
+      ['Paid before this', money(paidBefore), paidBefore],
+      ['Balance after this', money(balanceAfter), balanceAfter],
+      [isReceipt ? 'Amount received' : 'Amount due', money(installment.amount), installment.amount],
+    ],
+    words: amountInWords(installment.amount),
+    blocks,
+    banner: null,
+    stamp: isReceipt ? { text: 'PAID', color: '#059669' } : null,
+    footer: `${brand.companyName} · ${kind} ${number} · Generated with ${brand.appName}`,
+  };
+};
 
-  drawPartyBoxes(doc, [
-    { label: isReceipt ? 'Received from' : 'Bill to', title: client?.name, lines: clientLines(client) },
-    { label: 'Project', title: project?.projectName, lines: [`Total project value ${money(plan.totalAmount)}`] },
-  ]);
+// ── PDF ─────────────────────────────────────────────────────────────────────
 
-  drawTable(doc, [
-    { key: 'n', label: '#', width: 26 },
-    { key: 'description', label: 'Description', width: 309 },
-    { key: 'date', label: isReceipt ? 'Paid on' : 'Due on', width: 80 },
-    { key: 'amount', label: 'Amount', width: CONTENT_WIDTH - 415, align: 'right', bold: true },
-  ], [{
-    n: '1',
-    description: `Installment ${position} of ${ordered.length} — ${project?.projectName || 'Interior project'}`,
-    sub: installment.notes || '',
-    date: formatDate(isReceipt ? installment.paidAt : installment.dueDate),
-    amount: money(installment.amount),
-  }]);
-
-  drawTotals(doc, [
-    ['Project value', money(plan.totalAmount)],
-    ['Paid before this', money(paidBefore)],
-    ['Balance after this', money(Math.max(plan.totalAmount - paidBefore - installment.amount, 0))],
-    [isReceipt ? 'Amount received' : 'Amount due', money(installment.amount)],
-  ]);
+const renderPdf = async (d) => {
+  const doc = createDoc(d.docTitle);
+  drawHeader(doc, { title: d.heading, logo: await loadLogo(), meta: d.meta });
+  drawPartyBoxes(doc, d.parties);
+  drawTable(doc, d.columns, d.rows);
+  drawTotals(doc, d.totals);
 
   ensureSpace(doc, 30);
-  doc.font('medium').fontSize(8.5).fillColor(INK).text(amountInWords(installment.amount), PAGE.margin, doc.y, { width: CONTENT_WIDTH, align: 'right' });
+  doc.font('medium').fontSize(8.5).fillColor(INK).text(d.words, PAGE.margin, doc.y, { width: CONTENT_WIDTH, align: 'right' });
   doc.moveDown(1.2);
 
-  if (isReceipt) {
-    drawParagraphBlock(doc, 'Thank you', [
-      `We have received ${money(installment.amount)} towards your project. Total received so far: ${money(paidIncludingThis)} of ${money(plan.totalAmount)}.`,
-    ]);
-    drawStamp(doc, 'PAID', '#059669');
-  } else {
-    drawParagraphBlock(doc, 'How to pay', brand.paymentDetails.length ? brand.paymentDetails : [
-      `Please contact ${brand.companyName}${brand.supportPhone ? ` on ${brand.supportPhone}` : ''} for payment details.`,
-    ]);
-  }
-  if (brand.invoiceNote) drawParagraphBlock(doc, 'Note', [brand.invoiceNote]);
+  d.blocks.forEach((b) => drawParagraphBlock(doc, b.heading, b.paragraphs, { numbered: b.numbered }));
 
-  drawFooters(doc, `${brand.companyName} · ${isReceipt ? 'Receipt' : 'Invoice'} ${number} · Generated with ${brand.appName}`);
+  if (d.banner) {
+    ensureSpace(doc, 50);
+    const y = doc.y;
+    doc.roundedRect(PAGE.margin, y, CONTENT_WIDTH, 40, 6).fill('#ecfdf5');
+    doc.font('bold').fontSize(9.5).fillColor('#047857').text(d.banner.title, PAGE.margin + 12, y + 8, { width: CONTENT_WIDTH - 24 });
+    if (d.banner.note) doc.font('regular').fontSize(8.5).text(d.banner.note, PAGE.margin + 12, doc.y, { width: CONTENT_WIDTH - 24, height: 14, ellipsis: true });
+    doc.y = y + 50;
+  }
+
+  if (d.stamp) drawStamp(doc, d.stamp.text, d.stamp.color);
+  drawFooters(doc, d.footer);
   return toBuffer(doc);
 };
+
+const renderQuotationPdf = (data) => renderPdf(describeQuotation(data));
+const renderInstallmentPdf = (data) => renderPdf(describeInstallment(data));
 
 // Sends a PDF buffer inline (viewable in the app), with a safe download name.
 const sendPdf = (res, buffer, filename) => {
@@ -463,4 +509,16 @@ const sendPdf = (res, buffer, filename) => {
   res.end(buffer);
 };
 
-module.exports = { renderQuotationPdf, renderInstallmentPdf, sendPdf, amountInWords, quotationNumber, money };
+module.exports = {
+  describeQuotation,
+  describeInstallment,
+  renderPdf,
+  renderQuotationPdf,
+  renderInstallmentPdf,
+  sendPdf,
+  loadLogo,
+  amountInWords,
+  quotationNumber,
+  money,
+  formatDate,
+};

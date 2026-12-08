@@ -6,6 +6,7 @@ import CustomButton from '../../templates/CustomButton'
 import { usePopcard } from '../../context/PopCardContext'
 import AdminNavbar from '../../templates/AdminNavbar'
 import axios from 'axios'
+import AnimatedDropdown from '../common/AnimatedDropdown.jsx'
 import { API_BASE } from '../../config.js'
 
 const CATEGORIES = ['Flooring', 'Walls', 'Ceiling', 'Furniture', 'Lighting', 'Kitchen', 'Other']
@@ -157,17 +158,15 @@ const AdminMaterial = () => {
       {/* Category dropdown */}
       <div>
         <label className='block text-black font-medium mb-1.5 text-sm'>Category</label>
-        <div className='w-full bg-gradient-to-tl from-[#F7D6F3] to-transparent border border-[#883bbc] rounded-full px-4 py-2 flex items-center gap-2'>
-          <i className='ri-layout-grid-line text-[#883bbc] shrink-0'></i>
-          <select
-            value={values.category}
-            onChange={e => setter('category', e.target.value)}
-            className='flex-1 bg-transparent outline-none font-semibold text-sm appearance-none'
-          >
-            <option value=''>Select category…</option>
-            {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
-          </select>
-        </div>
+        <AnimatedDropdown
+          icon='ri-layout-grid-line'
+          ariaLabel='Category'
+          label='Select category…'
+          options={CATEGORIES}
+          selected={values.category || null}
+          onSelect={(c) => setter('category', c)}
+          renderOption={(c) => <p className='font-semibold text-sm'>{c}</p>}
+        />
       </div>
 
       {/* Brand + Unit */}

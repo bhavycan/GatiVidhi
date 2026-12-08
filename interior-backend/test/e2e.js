@@ -7,6 +7,7 @@ const mongoose = require('mongoose');
 const bcrypt = require('bcrypt');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 const webpush = require('web-push');
+const ExcelJS = require('exceljs');
 const { createReporter, startServer, createAgent, connectSocket, waitForEvent, createPushService, sleep } = require('./helpers');
 
 const PORT = 3999;
@@ -47,6 +48,22 @@ const { ObjectId } = mongoose.Types;
   const admin = createAgent(BASE), c1 = createAgent(BASE), c2 = createAgent(BASE), anon = createAgent(BASE), worker = createAgent(BASE);
   const designer = createAgent(BASE), manager = createAgent(BASE);
   const isPdf = async (res) => res.status === 200 && res.headers.get('content-type') === 'application/pdf' && Buffer.from(await res.arrayBuffer()).subarray(0, 4).toString() === '%PDF';
+  // Excel/Word exports: right type, downloaded as an attachment, a real zip (OOXML) file.
+  const OFFICE_TYPES = { xlsx: 'spreadsheetml.sheet', docx: 'wordprocessingml.document' };
+  const officeFile = async (res, ext) => {
+    if (res.status !== 200 || !String(res.headers.get('content-type')).includes(OFFICE_TYPES[ext])) return null;
+    if (!new RegExp(`attachment; filename="[A-Za-z0-9._-]+\.${ext}"`).test(res.headers.get('content-disposition'))) return null;
+    const buffer = Buffer.from(await res.arrayBuffer());
+    return buffer.subarray(0, 2).toString() === 'PK' ? buffer : null;
+  };
+  // Every numeric cell of the first sheet (amounts stay real numbers in the Excel export).
+  const xlsxNumbers = async (buffer) => {
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(buffer);
+    const numbers = [];
+    workbook.worksheets[0].eachRow((row) => row.eachCell((cell) => { if (typeof cell.value === 'number') numbers.push(cell.value); }));
+    return numbers;
+  };
 
   try {
     section('Basics & auth');
@@ -323,6 +340,11 @@ const { ObjectId } = mongoose.Types;
     const edited = await designer.put(`/quotation/${q._id}`, { items: [{ ...qItems[0], quantity: 3 }, qItems[1]] });
     check('editing a draft recalculates', edited.data.quotation?.subtotal === 180000, JSON.stringify(edited.data));
     check('team quotation PDF', await isPdf(await designer.raw(`/quotation/${q._id}/pdf`)));
+    const qXlsx = await officeFile(await designer.raw(`/quotation/${q._id}/pdf?format=xlsx`), 'xlsx');
+    const qNumbers = qXlsx ? await xlsxNumbers(qXlsx) : [];
+    check('quotation as Excel, with real numbers (rate, total)', qNumbers.includes(10000) && qNumbers.includes(edited.data.quotation?.total), JSON.stringify(qNumbers));
+    check('quotation as Word', Boolean(await officeFile(await designer.raw(`/quotation/${q._id}/pdf?format=docx`), 'docx')));
+    check('unknown export format → 400', (await designer.raw(`/quotation/${q._id}/pdf?format=exe`)).status === 400);
     check('send to client', (await designer.post(`/quotation/${q._id}/send`, {})).status === 200);
     check('client pushed about the quotation', Boolean(await push.waitForPush('client1b', (p) => p.url === '/user/quotations')));
     const myQ = (await c1.get('/quotation/my')).data.quotations || [];
@@ -345,6 +367,8 @@ const { ObjectId } = mongoose.Types;
     check('cannot respond twice', (await c1.post(`/quotation/my/${rev.data.quotation._id}/accept`, {})).status === 400);
     check('accepted quotations cannot be deleted or revised', (await designer.del(`/quotation/${rev.data.quotation._id}`)).status === 400 && (await designer.post(`/quotation/${rev.data.quotation._id}/revise`, {})).status === 400);
     check('client quotation PDF', await isPdf(await c1.raw(`/quotation/my/${rev.data.quotation._id}/pdf`)));
+    check('client quotation as Excel and Word', Boolean(await officeFile(await c1.raw(`/quotation/my/${rev.data.quotation._id}/pdf?format=xlsx`), 'xlsx'))
+      && Boolean(await officeFile(await c1.raw(`/quotation/my/${rev.data.quotation._id}/pdf?format=docx`), 'docx')));
     check("other clients cannot download it", (await c2.raw(`/quotation/my/${rev.data.quotation._id}/pdf`)).status === 404);
     const q2 = await admin.post('/quotation', { projectId: betaId, title: 'Wardrobes', items: [{ description: 'Wardrobe', quantity: 1, rate: 50000 }], taxPercent: 0, validUntil: '2020-01-01' });
     check('next quotation gets the next number', /\/0002$/.test(q2.data.quotation?.number || ''));
@@ -357,11 +381,15 @@ const { ObjectId } = mongoose.Types;
     const [paidIns, dueIns] = planDoc.installments;
     check('receipt number issued when marked paid', /^RCT\/\d\d-\d\d\/0001$/.test(paidIns.receiptNumber || ''), paidIns.receiptNumber);
     check('receipt PDF', await isPdf(await admin.raw(`/payment/document/${planDoc._id}/${paidIns._id}`)));
+    const rXlsx = await officeFile(await admin.raw(`/payment/document/${planDoc._id}/${paidIns._id}?format=xlsx`), 'xlsx');
+    check('receipt as Excel shows the paid amount', Boolean(rXlsx) && (await xlsxNumbers(rXlsx)).includes(paidIns.amount));
+    check('receipt as Word', Boolean(await officeFile(await admin.raw(`/payment/document/${planDoc._id}/${paidIns._id}?format=docx`), 'docx')));
     check('invoice PDF for a pending installment', await isPdf(await admin.raw(`/payment/document/${planDoc._id}/${dueIns._id}`)));
     const invNo = (await db.collection('payments').findOne({ _id: planDoc._id })).installments[1].invoiceNumber;
     await admin.raw(`/payment/document/${planDoc._id}/${dueIns._id}`);
     check('invoice number issued once and kept', /^INV\/\d\d-\d\d\/0001$/.test(invNo || '') && (await db.collection('payments').findOne({ _id: planDoc._id })).installments[1].invoiceNumber === invNo, invNo);
     check('client downloads own invoice', await isPdf(await c1.raw(`/payment/my/document/${dueIns._id}`)));
+    check('client downloads own invoice as Word', Boolean(await officeFile(await c1.raw(`/payment/my/document/${dueIns._id}?format=docx`), 'docx')));
     check("other clients can't", (await c2.raw(`/payment/my/document/${dueIns._id}`)).status === 404);
     check('designers cannot issue invoices', (await designer.raw(`/payment/document/${planDoc._id}/${dueIns._id}`)).status === 403);
 

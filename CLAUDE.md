@@ -22,7 +22,7 @@ interior-backend/     Express 5 + MongoDB (Mongoose 8) + Socket.IO API      → 
   middlewares/        requireRole.js + admin/user/workerAuthentification.js (thin wrappers)
   models/             Mongoose schemas (see "Data model")
   routes/             one router per resource, mounted at /<resource>
-  utils/              authTokens, teamAccess, notify, push, pdfDocuments, documentNumbers, cloudinary, otpStore, projectCleanup, …
+  utils/              authTokens, teamAccess, notify, push, pdfDocuments + officeDocuments (PDF/Excel/Word), documentNumbers, cloudinary, otpStore, projectCleanup, …
   assets/fonts/       Poppins (OFL) — used by the PDF documents (has the ₹ glyph)
   cron/emailCron.js   Monday 09:00 weekly AI report + email
   views/emails/*.ejs  email templates (layout + credentials, OTP, welcome, approval, payment reminder, report, quotation)
@@ -184,7 +184,16 @@ terms, DRAFT/REVISED/DECLINED stamps) and per-installment invoices / payment rec
 an installment is marked paid, invoice number on first download; both stored on the installment, never reused).
 Team: `/quotation/*`; client: `/quotation/my`, `/quotation/my/:id/pdf|accept|decline`; documents:
 `/payment/document/:planId/:installmentId` (finance roles), `/payment/my/document/:installmentId` (client).
-The app shows PDFs with `components/common/DocumentViewer.jsx` (credentialed fetch; Download on the web).
+**Export formats**: every document endpoint takes `?format=pdf|xlsx|docx` (default pdf; unknown → 400). Each
+document is described once (`describeQuotation` / `describeInstallment` in `pdfDocuments.js`: meta, parties,
+columns, rows with raw `values`, totals, blocks, stamp) and drawn by `renderPdf` or by `renderXlsx` / `renderDocx`
+in `utils/officeDocuments.js` (exceljs / docx) — change a document's content in the describe function, not in a
+renderer. Excel keeps amounts as numbers with an Indian-grouped ₹ format. PDFs are sent inline, Excel/Word as attachments.
+The app shows PDFs with `components/common/DocumentViewer.jsx` (credentialed fetch). Its Download/Export menu offers
+PDF, Excel and Word: a browser download on the web, and in the native app the file is written to the cache
+(`@capacitor/filesystem`) and handed to the share sheet (`@capacitor/share`).
+Pickers use `components/common/AnimatedDropdown.jsx` (the app's own dropdown) instead of a native `<select>`, which
+opens the phone's system picker.
 An accepted quotation's "Payment plan" button opens Payments with the total pre-filled.
 
 **AI** (`config/gemini.js`, lazy client; `GEMINI_MODEL` default `gemini-3.5-flash`, retries 429/5xx and falls back to

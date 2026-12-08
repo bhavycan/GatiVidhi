@@ -5,6 +5,7 @@ import moment from 'moment'
 import axios from 'axios'
 import PageShell from '../common/PageShell.jsx'
 import DocumentViewer from '../common/DocumentViewer.jsx'
+import AnimatedDropdown from '../common/AnimatedDropdown.jsx'
 import { API_BASE } from '../../config.js'
 import { errorMessage } from '../../lib/http.js'
 import { useAdminMe } from '../../lib/adminMe.js'
@@ -110,12 +111,24 @@ const QuotationEditor = ({ projects, defaults, initial, onCancel, onSaved }) => 
           <p className='font-bold'>{editing ? `Edit ${initial.displayNumber}` : 'New quotation'}</p>
           <button onClick={onCancel} className='text-sm font-bold text-[#883bbc] flex items-center gap-1'><i className='ri-arrow-left-line'></i> Back</button>
         </div>
-        <label className='text-xs font-bold opacity-60'>Project
-          <select className={`${fieldCls} mt-1`} value={projectId} disabled={editing} onChange={(e) => setProjectId(e.target.value)}>
-            <option value=''>Choose a project…</option>
-            {projects.map((p) => <option key={p._id} value={p._id}>{p.projectName} — {p.clientId?.name || 'client'}</option>)}
-          </select>
-        </label>
+        <div>
+          <p className='text-xs font-bold opacity-60 mb-1'>Project</p>
+          <AnimatedDropdown
+            label='Choose a project…'
+            options={projects}
+            selected={projects.find((p) => p._id === projectId)}
+            onSelect={(p) => setProjectId(p._id)}
+            disabled={editing}
+            scrollable
+            renderSelected={(p) => p.projectName}
+            renderOption={(p) => (
+              <>
+                <p className='font-semibold text-base'>{p.projectName}</p>
+                <p className='text-xs opacity-50 font-semibold mt-[2px]'>{p.clientId?.name || 'No client yet'}</p>
+              </>
+            )}
+          />
+        </div>
         <label className='text-xs font-bold opacity-60'>Title
           <input className={`${fieldCls} mt-1`} placeholder='e.g. 3BHK full interiors — phase 1' value={title} onChange={(e) => setTitle(e.target.value)} />
         </label>
@@ -143,9 +156,15 @@ const QuotationEditor = ({ projects, defaults, initial, onCancel, onSaved }) => 
               <input className={`${fieldCls} mt-2`} placeholder={`Item ${idx + 1} — e.g. Wardrobe, laminate finish`} aria-label='Description' value={item.description} onChange={(e) => update(item.key, { description: e.target.value })} />
               <div className='grid grid-cols-[4.5rem_5.5rem_1fr] gap-2 mt-2'>
                 <input type='number' min='0' step='any' inputMode='decimal' aria-label='Quantity' placeholder='Qty' className={`${fieldBase} min-w-0`} value={item.quantity} onChange={(e) => update(item.key, { quantity: e.target.value })} />
-                <select aria-label='Unit' className={`${fieldBase} min-w-0 px-1.5`} value={item.unit} onChange={(e) => update(item.key, { unit: e.target.value })}>
-                  {UNITS.map((u) => <option key={u}>{u}</option>)}
-                </select>
+                <AnimatedDropdown
+                  compact
+                  ariaLabel='Unit'
+                  label='Unit'
+                  options={UNITS}
+                  selected={item.unit}
+                  onSelect={(unit) => update(item.key, { unit })}
+                  buttonClassName={`${fieldBase} px-2`}
+                />
                 <input type='number' min='0' step='any' inputMode='decimal' aria-label='Rate' placeholder='Rate ₹' className={`${fieldBase} min-w-0`} value={item.rate} onChange={(e) => update(item.key, { rate: e.target.value })} />
               </div>
               <p className='text-right text-xs font-bold text-[#883bbc] mt-1.5'>
@@ -378,10 +397,17 @@ const AdminQuotations = () => {
             ))}
           </div>
           {projects.length > 1 && (
-            <select className={`${fieldCls} mt-3`} value={projectFilter} onChange={(e) => setProjectFilter(e.target.value)}>
-              <option value=''>All projects</option>
-              {projects.map((p) => <option key={p._id} value={p._id}>{p.projectName}</option>)}
-            </select>
+            <div className='mt-3'>
+              <AnimatedDropdown
+                label='All projects'
+                options={[{ _id: '', projectName: 'All projects' }, ...projects]}
+                selected={projects.find((p) => p._id === projectFilter)}
+                onSelect={(p) => setProjectFilter(p._id)}
+                scrollable
+                renderSelected={(p) => p.projectName}
+                renderOption={(p) => <p className='font-semibold text-base'>{p.projectName}</p>}
+              />
+            </div>
           )}
 
           {loading && <div className='flex justify-center py-20'><i className='ri-loader-4-line animate-spin text-4xl text-[#883bbc]'></i></div>}
