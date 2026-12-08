@@ -6,11 +6,13 @@ import { API_BASE } from '../config.js'
 import { disablePushOnLogout } from '../lib/push.js'
 import { useClientMsg } from '../context/ClientMsgContext.jsx'
 import { BRAND } from '../brand.js'
+import { useDemoTour } from '../context/DemoTourContext.jsx'
 
 const Navbar = ({ value }) => {
   const { setOpen } = value;
   const navigate = useNavigate();
   const { count: msgCount } = useClientMsg()
+  const { startTour } = useDemoTour()
 
   const menuItems = [
     { label: "Home",        path: "/user/profile",     icon: <svg xmlns="http://www.w3.org/2000/svg" className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0h6" /></svg> },
@@ -129,6 +131,17 @@ const Navbar = ({ value }) => {
               </div>
             ))}
           </div>
+        </div>
+
+        {/* Guided tour of every client screen */}
+        <div
+          onClick={() => { setOpen(false); startTour(); }}
+          role="button"
+          className="w-full px-[5%] py-[4%] mt-[5%] rounded-lg cursor-pointer bg-[#883bbc] text-white hover:bg-[#7a32aa] transition-colors flex items-center gap-3"
+        >
+          <i className="ri-play-circle-line text-xl"></i>
+          <h1 className="text-base font-bold flex-1">See the demo</h1>
+          <i className="ri-arrow-right-s-line text-xl opacity-80"></i>
         </div>
 
         {/* Logout */}

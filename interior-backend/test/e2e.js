@@ -84,6 +84,16 @@ const { ObjectId } = mongoose.Types;
     check('client sees project + welcome update', profile.data.project?.projectName === 'Alpha' && !!profile.data.lastUpdate);
     check('welcome report dated now', new Date(profile.data.report?.PublishedDate).getTime() >= testStart - 1000);
 
+    section('Demo tour');
+    check('new client has not seen the demo', profile.data.user?.tourSeenAt === null);
+    check('tour-seen needs a client login', (await anon.post('/user/tour-seen', {})).status === 401);
+    const seen1 = await c1.post('/user/tour-seen', {});
+    check('client marks the demo as seen', seen1.status === 200 && !!seen1.data.tourSeenAt);
+    const seen2 = await c1.post('/user/tour-seen', {});
+    check('marking again keeps the first date', seen2.status === 200 && seen2.data.tourSeenAt === seen1.data.tourSeenAt);
+    check('profile reports the demo as seen', !!(await c1.get('/user/profile')).data.user?.tourSeenAt);
+    check('other client still gets the demo', (await c2.get('/user/profile')).data.user?.tourSeenAt === null);
+
     section('Tasks');
     const t1 = await admin.post('/task/update', { projectId: alphaId, tasks: [{ name: 'A', status: 'completed' }, { name: 'B', status: 'ongoing' }, { name: 'C' }] });
     check('save task list', t1.status === 200);

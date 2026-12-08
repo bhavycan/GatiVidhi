@@ -1,5 +1,5 @@
 const express = require('express');
-const { userCreateController, userProfileController, userLogInController, userLogOutController, userGetAllController, userUpdateController, userDeleteController, sendOtpController, verifyOtpChangePasswordController, updateSelfController, forgotPasswordSendOtpController, forgotPasswordResetController } = require('../controllers/user.controller');
+const { userCreateController, userProfileController, userLogInController, userLogOutController, userGetAllController, userUpdateController, userDeleteController, sendOtpController, verifyOtpChangePasswordController, updateSelfController, forgotPasswordSendOtpController, forgotPasswordResetController, userTourSeenController } = require('../controllers/user.controller');
 const userAuthentification = require('../middlewares/userAuthentification');
 const adminAuthentification = require('../middlewares/adminAuthentification');
 const { requireCapability } = require('../utils/teamAccess');
@@ -24,5 +24,6 @@ route.get('/profile',userAuthentification,userProfileController);
 route.post('/send-otp', userAuthentification, sendOtpController);
 route.post('/verify-change-password', userAuthentification, verifyOtpChangePasswordController);
 route.post('/update-self', userAuthentification, updateSelfController);
+route.post('/tour-seen', userAuthentification, userTourSeenController);
 
 module.exports = route

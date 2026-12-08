@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Pick: The Sample Book</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Gloock&family=Hanken+Grotesk:wght@400..800&display=swap" rel="stylesheet">
+<style>
+:root{--cloth:#1E3B33;--foil:#C8A24B;--walnut:#6B4429;--slate:#44566B;--page:#E7E2D6}
+*{box-sizing:border-box;margin:0}
+body{width:1440px;height:900px;overflow:hidden;background:var(--cloth);font-family:"Hanken Grotesk",sans-serif;color:var(--page);position:relative}
+body:before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(45deg,rgba(255,255,255,.025) 0 2px,transparent 2px 5px),repeating-linear-gradient(-45deg,rgba(0,0,0,.05) 0 2px,transparent 2px 5px)}
+nav{position:absolute;top:0;left:0;right:0;height:72px;display:flex;align-items:center;padding:0 48px;gap:36px;font-size:15px;z-index:3}
+.mark{font-family:Gloock,serif;font-size:26px;margin-right:auto;color:var(--foil)}
+nav a{color:var(--page);text-decoration:none}
+h1{position:absolute;left:64px;top:170px;width:560px;font-family:Gloock,serif;font-size:76px;line-height:1;font-weight:400}
+.sub{position:absolute;left:66px;top:440px;width:460px;font-size:22px;line-height:1.4;opacity:.85}
+.cta{position:absolute;left:66px;top:560px;display:flex;gap:18px;align-items:center}
+.cta a{font-size:22px;font-weight:700;text-decoration:none}
+.cta .p{background:var(--foil);color:var(--cloth);padding:16px 26px}
+.cta .s{color:var(--page);border-bottom:2px solid var(--foil);padding-bottom:4px}
+.book{position:absolute;left:700px;top:130px;width:600px;height:660px;transform:rotate(-6deg)}
+.cover{position:absolute;inset:0;background:#24463C;border-radius:6px 14px 14px 6px;box-shadow:30px 40px 60px -20px rgba(0,0,0,.6),inset 18px 0 0 #18302A}
+.foil{position:absolute;left:90px;top:90px;right:70px;border:2px solid var(--foil);padding:30px;color:var(--foil);font-family:Gloock,serif;font-size:50px;line-height:1.05;text-align:center}
+.foil small{display:block;font-family:"Hanken Grotesk";font-size:22px;margin-top:14px;letter-spacing:.02em}
+.chip{position:absolute;width:250px;height:120px;border-radius:4px;box-shadow:0 10px 20px -8px rgba(0,0,0,.5);padding:16px;font-weight:700;font-size:22px;transform-origin:20px 60px}
+.c1{left:-120px;top:420px;background:var(--walnut);transform:rotate(-24deg)}
+.c2{left:-110px;top:440px;background:var(--slate);transform:rotate(-12deg)}
+.c3{left:-100px;top:460px;background:#B9A27E;color:#1E1B18;transform:rotate(0deg)}
+.c4{left:-90px;top:480px;background:#7E2F2A;transform:rotate(12deg)}
+.ribbon{position:absolute;left:470px;top:640px;width:34px;height:150px;background:#9E2B25;clip-path:polygon(0 0,100% 0,100% 100%,50% 82%,0 100%)}
+</style></head><body>
+<nav><span class="mark">GatiVidhi</span><a href="#">How it works</a><a href="#">For your firm</a><a href="#">Tanika's story</a><a href="#">Book a demo</a></nav>
+<h1>The project app your clients think you built.</h1>
+<p class="sub">Daily site updates, approvals, quotations and receipts, all on your homeowner's phone and all under your firm's name.</p>
+<div class="cta"><a class="p" href="#">Book a demo</a><a class="s" href="#">WhatsApp us</a></div>
+<div class="book"><div class="cover"><div class="foil">Your Firm Interiors<small>type your firm's name</small></div></div>
+<div class="chip c1">Daily update</div><div class="chip c2">Approval</div><div class="chip c3">Quotation</div><div class="chip c4">Receipt</div>
+<div class="ribbon"></div></div>
+</body></html>

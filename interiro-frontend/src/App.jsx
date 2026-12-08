@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { AdminMsgProvider } from './context/AdminMsgContext.jsx'
 import { ClientMsgProvider } from './context/ClientMsgContext.jsx'
+import { DemoTourProvider } from './context/DemoTourContext.jsx'
 import ErrorBoundary from './components/common/ErrorBoundary.jsx'
 import OfflineBanner from './components/common/OfflineBanner.jsx'
 
@@ -61,6 +62,7 @@ const App = () => {
   return (
     <AdminMsgProvider>
       <ClientMsgProvider>
+        <DemoTourProvider>
         <div className='w-screen max-h-[100vh]'>
           <OfflineBanner />
           <ErrorBoundary>
@@ -114,6 +116,7 @@ const App = () => {
             </Suspense>
           </ErrorBoundary>
         </div>
+        </DemoTourProvider>
       </ClientMsgProvider>
     </AdminMsgProvider>
   )

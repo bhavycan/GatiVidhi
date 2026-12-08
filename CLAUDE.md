@@ -251,6 +251,10 @@ every related collection and Cloudinary asset and unassigns workers. Use it for 
   `jspdf` (report PDF download), `yet-another-react-lightbox` (gallery).
 - **Menus**: when adding a screen, register it in `App.jsx` *and* in `templates/AdminNavbar.jsx` (with `needs:` when a
   role permission is required) or `templates/Navbar.jsx`.
+- **Client demo tour** (`context/DemoTourContext.jsx`): "See the demo" at the bottom of the client menu walks through
+  every client screen (`STEPS`: route + explanation, optional `target` selector that gets a pulsing ring). The dashboard's
+  `DemoWelcome` offers it once, as a notification, until the client starts or dismisses it (`user.tourSeenAt`, set by
+  `POST /user/tour-seen`, plus a localStorage flag). When adding a client screen, add a step for it.
 - **New screens** can use `components/common/PageShell.jsx` (menu, background, split title, scroll column) —
   see `AdminTeam`, `AdminQuotations`, `ClientQuotations`.
 

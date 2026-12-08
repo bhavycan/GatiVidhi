@@ -18,6 +18,7 @@ import axios from 'axios';
 import { useNavigate } from 'react-router-dom';
 import { API_BASE } from '../../config.js'
 import { PushPrompt } from '../common/PushControls.jsx'
+import { DemoWelcome } from '../../context/DemoTourContext.jsx'
 
 
 const ClientDashboard = () => {
@@ -71,6 +72,7 @@ const { showPopcard, popcard } = usePopcard();
   return userinfo && (
     <div className='w-screen h-screen relative overflow-hidden'>
       <Share update={lastupdate} isShareOpen={isShareOpen} setShareOpen={setShareOpen} />
+      <DemoWelcome user={userinfo} />
 
       <AnimatePresence>
         {popcard.visible && <motion.div
