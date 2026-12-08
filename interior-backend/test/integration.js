@@ -125,6 +125,14 @@ const file = (buffer, type, name) => [new Blob([buffer], { type }), name];
         check('uploaded photo is publicly reachable', (await fetch(imageUrl)).status === 200);
       }
 
+      const avatarForm = () => { const f = new FormData(); f.append('avatar', ...file(PNG, 'image/png', 'me.png')); return f; };
+      const av1 = await admin.postForm('/admin/avatar', avatarForm());
+      check('profile photo uploaded', av1.status === 200 && av1.data?.avatarUrl?.includes('res.cloudinary.com'), JSON.stringify(av1.data));
+      const av2 = await admin.postForm('/admin/avatar', avatarForm());
+      check('profile photo replaced', av2.status === 200 && av2.data?.avatarUrl && av2.data.avatarUrl !== av1.data?.avatarUrl);
+      [av1.data?.avatarUrl, av2.data?.avatarUrl].filter(Boolean).forEach((u) => uploadedUrls.push(u));
+      check('profile photo removed', (await admin.del('/admin/avatar')).status === 200 && (await admin.get('/admin/profile-info')).data?.admin?.avatarUrl === null);
+
       const info = new FormData();
       info.append('projectId', projectId);
       info.append('squareFeet', '1200');

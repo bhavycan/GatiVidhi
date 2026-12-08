@@ -6,11 +6,16 @@ import { API_BASE } from '../config.js'
 import { useAdminMsg } from '../context/AdminMsgContext.jsx'
 import { useAdminMe, clearAdminMe, ROLE_LABELS } from '../lib/adminMe.js'
 import { disablePushOnLogout } from '../lib/push.js'
+import { onBack } from '../lib/backButton.js'
+import { Avatar } from '../components/common/Avatar.jsx'
 
 const AdminNavbar = ({ value }) => {
   const { setOpen } = value;
   const navigate = useNavigate();
   const { count: msgCount } = useAdminMsg()
+
+  // Android back closes the menu first.
+  useEffect(() => onBack(() => { setOpen(false); return true; }), [setOpen]);
   const { admin, permissions } = useAdminMe()
 
   const menuItems = [
@@ -93,7 +98,8 @@ const AdminNavbar = ({ value }) => {
           <h1 className="bg-white/50 w-fit text-black px-1">Panel</h1>
           {admin && (
             <p className="text-sm font-semibold mt-2 flex items-center gap-2 flex-wrap">
-              <span className="truncate max-w-[70%]">{admin.name}</span>
+              <Avatar url={admin.avatarUrl} name={admin.name} size={28}/>
+              <span className="truncate max-w-[55%]">{admin.name}</span>
               <span className="text-[10px] uppercase tracking-wide font-bold bg-white/80 text-[#883bbc] px-2 py-0.5 rounded-full">
                 {ROLE_LABELS[admin.teamRole] || 'Team'}
               </span>

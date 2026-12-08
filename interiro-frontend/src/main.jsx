@@ -8,6 +8,7 @@ import './index.css'
 import App from './App.jsx'
 import { PopcardProvider } from './context/PopCardContext.jsx'
 import { initPush } from './lib/push.js'
+import { initBackButton } from './lib/backButton.js'
 
 // No-ops in the browser; only meaningful inside the Capacitor app.
 SplashScreen.hide().catch(() => {})
@@ -16,6 +17,7 @@ StatusBar.setStyle({ style: Style.Light }).catch(() => {})
 // index.html shows an "update WebView" message instead on browsers too old for the styles.
 if (!window.__outdatedWebView) {
   initPush()
+  initBackButton()
   createRoot(document.getElementById('root')).render(
     <HashRouter>
       <PopcardProvider>

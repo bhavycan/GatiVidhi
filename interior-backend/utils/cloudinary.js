@@ -28,6 +28,16 @@ const uploadMedia = async (file, folder) => {
   return result.secure_url;
 };
 
+// Profile photo: a 400×400 square cropped around the face, stored small (auto quality / format on delivery).
+const uploadAvatarImage = async (file) => {
+  const result = await uploadBuffer(file.buffer, {
+    folder: `${ROOT_FOLDER}/avatars`,
+    resource_type: 'image',
+    transformation: [{ width: 400, height: 400, crop: 'fill', gravity: 'face' }, { quality: 'auto:good' }],
+  });
+  return result.secure_url;
+};
+
 const uploadMediaFiles = (files = [], folder) => Promise.all(files.map((f) => uploadMedia(f, folder)));
 
 // Upload a non-media file (PDF, GLB). Raw assets keep their extension in the public id
@@ -73,6 +83,7 @@ module.exports = {
   splitMedia,
   uploadMedia,
   uploadMediaFiles,
+  uploadAvatarImage,
   uploadRawFile,
   parseCloudinaryUrl,
   deleteCloudinaryUrls,
