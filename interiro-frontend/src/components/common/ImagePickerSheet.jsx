@@ -2,7 +2,8 @@ import { useRef } from 'react'
 import { motion, AnimatePresence } from 'motion/react'
 import { createPortal } from 'react-dom'
 
-const ImagePickerSheet = ({ open, onClose, onChange, multiple = false }) => {
+// `t` translates the labels (worker screens pass their language's t; default English).
+const ImagePickerSheet = ({ open, onClose, onChange, multiple = false, t = (s) => s }) => {
   const cameraRef = useRef(null)
   const galleryRef = useRef(null)
 
@@ -50,7 +51,7 @@ const ImagePickerSheet = ({ open, onClose, onChange, multiple = false }) => {
             className='fixed bottom-0 left-0 right-0 z-50 bg-white rounded-t-2xl p-6 pb-10'
           >
             <div className='w-10 h-1 rounded-full bg-gray-300 mx-auto mb-5' />
-            <p className='text-center font-semibold text-gray-700 mb-5'>Add Photo</p>
+            <p className='text-center font-semibold text-gray-700 mb-5'>{t('Add Photo')}</p>
             <div className='grid grid-cols-2 gap-4'>
               <button
                 type='button'
@@ -58,7 +59,7 @@ const ImagePickerSheet = ({ open, onClose, onChange, multiple = false }) => {
                 className='flex flex-col items-center gap-2 py-5 rounded-xl bg-[#F7D6F3] text-[#883bbc] font-semibold active:scale-95 transition-transform'
               >
                 <i className='ri-camera-line text-3xl' />
-                <span>Camera</span>
+                <span>{t('Camera')}</span>
               </button>
               <button
                 type='button'
@@ -66,7 +67,7 @@ const ImagePickerSheet = ({ open, onClose, onChange, multiple = false }) => {
                 className='flex flex-col items-center gap-2 py-5 rounded-xl bg-gray-100 text-gray-700 font-semibold active:scale-95 transition-transform'
               >
                 <i className='ri-image-line text-3xl' />
-                <span>Gallery</span>
+                <span>{t('Gallery')}</span>
               </button>
             </div>
           </motion.div>

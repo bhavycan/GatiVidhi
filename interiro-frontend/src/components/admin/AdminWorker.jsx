@@ -8,6 +8,9 @@ import Dropdown from '../../templates/Dropdown'
 import { usePopcard } from '../../context/PopCardContext'
 import axios from 'axios'
 import { API_BASE } from '../../config.js'
+import moment from 'moment'
+import WorkerAttendance from './WorkerAttendance.jsx'
+import { useAdminMe } from '../../lib/adminMe.js'
 
 const AdminWorker = () => {
   const parent = useRef(null)
@@ -26,6 +29,9 @@ const AdminWorker = () => {
   const [selectedWorker, setSelectedWorker] = useState(null)
   const [selectedProject, setSelectedProject] = useState(null)
   const [assigning, setAssigning] = useState(false)
+
+  const [unassigning, setUnassigning] = useState(null)
+  const { permissions } = useAdminMe()
 
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [deleteLoading, setDeleteLoading] = useState(false)
@@ -100,6 +106,20 @@ const AdminWorker = () => {
       showPopcard(typeof msg === 'string' ? msg : 'Something went wrong.', false, 2500)
     } finally {
       setAssigning(false)
+    }
+  }
+
+  const handleUnassign = async (worker, project) => {
+    setUnassigning(`${worker._id}:${project._id}`)
+    try {
+      await axios.post(`${API_BASE}/worker/unassign-project`, { workerId: worker._id, projectId: project._id }, { withCredentials: true })
+      showPopcard(`${worker.name} removed from ${project.projectName}`, true, 2000)
+      fetchWorkers()
+    } catch (err) {
+      const msg = err.response?.data || 'Something went wrong.'
+      showPopcard(typeof msg === 'string' ? msg : 'Something went wrong.', false, 2500)
+    } finally {
+      setUnassigning(null)
     }
   }
 
@@ -247,7 +267,7 @@ const AdminWorker = () => {
           {/* ── Section 2: Assign Project ── */}
           <section className='w-full relative z-10 pb-6'>
             <h1 className='text-xl font-bold mb-1'>Assign Project :</h1>
-            <p className='text-sm font-semibold opacity-60 mb-3'>Assign an ongoing project to a worker</p>
+            <p className='text-sm font-semibold opacity-60 mb-3'>Add an ongoing project to a worker. A worker can be on several sites; they choose the site when they check in or send photos.</p>
 
             <div className='border border-[#883bbc] rounded-lg px-3 py-4 backdrop-blur-sm bg-gradient-to-br from-[#F7D6F3]/30 to-transparent space-y-1'>
               <label className='block font-medium text-sm mb-1'>Select Worker</label>
@@ -275,14 +295,14 @@ const AdminWorker = () => {
                 >
                   {assigning
                     ? <i className='ri-loader-4-line animate-spin text-xl'></i>
-                    : <><i className='ri-links-line'></i><span>Assign Project</span></>}
+                    : <><i className='ri-links-line'></i><span>Add to Project</span></>}
                 </motion.button>
               </div>
             </div>
           </section>
 
           {/* ── Section 3: Workers List ── */}
-          <section className='w-full relative z-10 pb-16'>
+          <section className='w-full relative z-10 pb-6'>
             <h1 className='text-xl font-bold mt-[2%] mb-3'>Existing Workers :</h1>
 
             {workersLoading ? (
@@ -302,19 +322,39 @@ const AdminWorker = () => {
                     initial={{ opacity: 0, x: -20 }}
                     animate={{ opacity: 1, x: 0 }}
                     transition={{ delay: i * 0.07, duration: 0.3 }}
-                    className='rounded-lg bg-gradient-to-br from-[#F7D6F3] to-transparent border border-[#883bbc]/40 px-4 py-3 flex items-center justify-between'
+                    className='rounded-lg bg-gradient-to-br from-[#F7D6F3] to-transparent border border-[#883bbc]/40 px-4 py-3 flex items-start justify-between gap-2'
                   >
-                    <div className='flex items-center gap-3'>
+                    <div className='flex items-start gap-3 min-w-0'>
                       <div className='w-9 h-9 rounded-full bg-[#883bbc] flex items-center justify-center shrink-0'>
                         <i className='ri-hard-hat-line text-white text-base'></i>
                       </div>
-                      <div>
+                      <div className='min-w-0'>
                         <p className='font-semibold text-base leading-5'>{worker.name}</p>
-                        <p className='text-xs opacity-60 font-mono'>{worker.email}</p>
-                        {worker.assignedProjectId ? (
-                          <p className='text-xs text-[#883bbc] font-semibold mt-0.5'>
-                            <i className='ri-folder-line mr-1'></i>{worker.assignedProjectId.projectName}
+                        <p className='text-xs opacity-60 font-mono truncate'>{worker.email}</p>
+                        {worker.today?.length ? (
+                          <p className='text-xs font-bold text-emerald-700 mt-1'>
+                            <i className='ri-map-pin-user-fill mr-1'></i>
+                            On site today · {worker.today.map((a) => `${a.projectName} ${moment(a.checkInAt).format('h:mm a')}${a.checkOutAt ? `–${moment(a.checkOutAt).format('h:mm a')}` : ''}`).join(', ')}
                           </p>
+                        ) : (
+                          <p className='text-xs font-semibold opacity-50 mt-1'><i className='ri-map-pin-line mr-1'></i>Not checked in today</p>
+                        )}
+                        {worker.assignedProjectIds?.length ? (
+                          <div className='flex flex-wrap gap-1.5 mt-1.5'>
+                            {worker.assignedProjectIds.map((p) => (
+                              <span key={p._id} className='text-xs text-[#883bbc] font-semibold bg-white/70 border border-[#883bbc]/25 rounded-full pl-2 pr-1 py-0.5 inline-flex items-center gap-1'>
+                                <i className='ri-folder-line'></i>{p.projectName}
+                                <button
+                                  onClick={() => handleUnassign(worker, p)}
+                                  disabled={unassigning === `${worker._id}:${p._id}`}
+                                  aria-label={`Remove ${worker.name} from ${p.projectName}`}
+                                  className='w-5 h-5 rounded-full hover:bg-[#883bbc]/10 flex items-center justify-center disabled:opacity-40'
+                                >
+                                  <i className={unassigning === `${worker._id}:${p._id}` ? 'ri-loader-4-line animate-spin' : 'ri-close-line'}></i>
+                                </button>
+                              </span>
+                            ))}
+                          </div>
                         ) : (
                           <p className='text-xs opacity-40 font-semibold mt-0.5'>No project assigned</p>
                         )}
@@ -330,6 +370,13 @@ const AdminWorker = () => {
                 ))}
               </motion.div>
             )}
+          </section>
+
+          {/* ── Section 4: Attendance ── */}
+          <section className='w-full relative z-10 pb-16'>
+            <h1 className='text-xl font-bold mb-1'>Attendance :</h1>
+            <p className='text-sm font-semibold opacity-60 mb-3'>Days on site from check-ins and site photos. Mark a day by hand if a worker forgot.</p>
+            <WorkerAttendance workers={workers} projects={projects} canEdit={permissions.manageWorkers} />
           </section>
 
         </div>

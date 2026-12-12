@@ -7,7 +7,7 @@ import tailwindcss from '@tailwindcss/vite'
 const API_PREFIXES = [
   'user', 'project', 'admin', 'update', 'report', 'chat', 'task', 'comment',
   'note', 'template', 'material', 'worker', 'approval', 'payment', 'ar', 'health',
-  'push', 'quotation', 'ai-image',
+  'push', 'quotation', 'ai-image', 'budget', 'purchase',
 ]
 const API_TARGET = process.env.API_PROXY_TARGET || 'http://localhost:3000'
 

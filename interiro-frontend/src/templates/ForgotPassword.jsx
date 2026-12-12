@@ -5,7 +5,8 @@ import { API_BASE } from '../config.js'
 import { errorMessage } from '../lib/http.js'
 
 // role: 'user' | 'admin' | 'worker'
-const ForgotPassword = ({ role, onClose }) => {
+// `t` (optional) translates the texts, e.g. on the worker login (default English).
+const ForgotPassword = ({ role, onClose, t = (s) => s }) => {
   const [step, setStep] = useState(1) // 1 = email, 2 = otp + new password
   const [email, setEmail] = useState('')
   const [otp, setOtp] = useState('')
@@ -18,31 +19,31 @@ const ForgotPassword = ({ role, onClose }) => {
   const [done, setDone] = useState(false)
 
   const sendOtp = async () => {
-    if (!email) return setMsg({ text: 'Please enter your email', error: true })
+    if (!email) return setMsg({ text: t('Please enter your email'), error: true })
     setLoading(true); setMsg({ text: '', error: false })
     try {
       await axios.post(`${API_BASE}/${role}/forgot-password`, { email })
       setStep(2)
-      setMsg({ text: 'OTP sent! Check your inbox.', error: false })
+      setMsg({ text: t('OTP sent! Check your inbox.'), error: false })
     } catch (err) {
-      setMsg({ text: errorMessage(err, 'Failed to send OTP'), error: true })
+      setMsg({ text: t(errorMessage(err, 'Failed to send OTP')), error: true })
     } finally { setLoading(false) }
   }
 
   const resetPassword = async () => {
     if (!otp || !newPassword || !confirmPassword)
-      return setMsg({ text: 'All fields are required', error: true })
+      return setMsg({ text: t('All fields are required'), error: true })
     if (newPassword !== confirmPassword)
-      return setMsg({ text: 'Passwords do not match', error: true })
+      return setMsg({ text: t('Passwords do not match'), error: true })
     if (newPassword.length < 6)
-      return setMsg({ text: 'Password must be at least 6 characters', error: true })
+      return setMsg({ text: t('Password must be at least 6 characters'), error: true })
     setLoading(true); setMsg({ text: '', error: false })
     try {
       await axios.post(`${API_BASE}/${role}/reset-password`, { email, otp, newPassword })
       setDone(true)
-      setMsg({ text: 'Password reset successfully! You can now log in.', error: false })
+      setMsg({ text: t('Password reset successfully! You can now log in.'), error: false })
     } catch (err) {
-      setMsg({ text: errorMessage(err, 'Failed to reset password'), error: true })
+      setMsg({ text: t(errorMessage(err, 'Failed to reset password')), error: true })
     } finally { setLoading(false) }
   }
 
@@ -98,9 +99,9 @@ const ForgotPassword = ({ role, onClose }) => {
                 <i className='ri-lock-unlock-line text-lg text-[#883bbc]'></i>
               </div>
               <div>
-                <h2 className='text-base font-bold leading-tight'>Forgot Password</h2>
+                <h2 className='text-base font-bold leading-tight'>{t('Forgot Password')}</h2>
                 <p className='text-xs text-gray-400 font-medium'>
-                  {step === 1 ? 'Enter your email to receive an OTP' : 'Enter OTP and new password'}
+                  {step === 1 ? t('Enter your email to receive an OTP') : t('Enter OTP and new password')}
                 </p>
               </div>
             </div>
@@ -122,11 +123,11 @@ const ForgotPassword = ({ role, onClose }) => {
                 exit={{ opacity: 0, x: -20 }} transition={{ duration: 0.2 }}
                 className='flex flex-col gap-4'>
 
-                {inputRow('ri-mail-line', 'Your registered email', email, e => setEmail(e.target.value), 'email')}
+                {inputRow('ri-mail-line', t('Your registered email'), email, e => setEmail(e.target.value), 'email')}
 
                 <button onClick={sendOtp} disabled={loading}
                   className='w-full py-3 rounded-xl bg-[#883bbc] text-white font-bold text-sm hover:opacity-80 transition-opacity disabled:opacity-60'>
-                  {loading ? 'Sending OTP...' : 'Send OTP'}
+                  {loading ? t('Sending OTP...') : t('Send OTP')}
                 </button>
               </motion.div>
             )}
@@ -141,26 +142,26 @@ const ForgotPassword = ({ role, onClose }) => {
                   OTP sent to <strong>{email}</strong>
                 </p>
 
-                {inputRow('ri-shield-keyhole-line', '6-digit OTP', otp, e => setOtp(e.target.value), 'text')}
-                {inputRow('ri-lock-line', 'New password', newPassword, e => setNewPassword(e.target.value),
+                {inputRow('ri-shield-keyhole-line', t('6-digit OTP'), otp, e => setOtp(e.target.value), 'text')}
+                {inputRow('ri-lock-line', t('New password'), newPassword, e => setNewPassword(e.target.value),
                   showNew ? 'text' : 'password', () => setShowNew(v => !v), showNew)}
-                {inputRow('ri-lock-2-line', 'Confirm password', confirmPassword, e => setConfirmPassword(e.target.value),
+                {inputRow('ri-lock-2-line', t('Confirm password'), confirmPassword, e => setConfirmPassword(e.target.value),
                   showConfirm ? 'text' : 'password', () => setShowConfirm(v => !v), showConfirm)}
 
                 <div className='flex gap-2 mt-1'>
                   <button onClick={() => { setStep(1); setMsg({ text: '', error: false }) }}
                     className='flex-1 py-2 rounded-xl border border-[#883bbc] text-[#883bbc] font-semibold text-sm hover:bg-[#f3a9de]/30 transition-colors'>
-                    Back
+                    {t('Back')}
                   </button>
                   <button onClick={resetPassword} disabled={loading}
                     className='flex-1 py-2 rounded-xl bg-[#883bbc] text-white font-bold text-sm hover:opacity-80 transition-opacity disabled:opacity-60'>
-                    {loading ? 'Resetting...' : 'Reset Password'}
+                    {loading ? t('Resetting...') : t('Reset Password')}
                   </button>
                 </div>
 
                 <button onClick={sendOtp} disabled={loading}
                   className='text-xs text-center text-[#883bbc] font-semibold hover:opacity-70 transition-opacity'>
-                  {loading ? 'Resending...' : 'Resend OTP'}
+                  {loading ? t('Resending...') : t('Resend OTP')}
                 </button>
               </motion.div>
             )}
@@ -172,11 +173,11 @@ const ForgotPassword = ({ role, onClose }) => {
                 <div className='w-14 h-14 rounded-full bg-green-100 flex items-center justify-center'>
                   <i className='ri-checkbox-circle-line text-3xl text-green-500'></i>
                 </div>
-                <p className='text-sm font-bold text-green-600 text-center'>Password reset successfully!</p>
-                <p className='text-xs text-gray-400 text-center'>You can now log in with your new password.</p>
+                <p className='text-sm font-bold text-green-600 text-center'>{t('Password reset successfully!')}</p>
+                <p className='text-xs text-gray-400 text-center'>{t('You can now log in with your new password.')}</p>
                 <button onClick={onClose}
                   className='w-full py-3 mt-1 rounded-xl bg-[#883bbc] text-white font-bold text-sm hover:opacity-80 transition-opacity'>
-                  Back to Login
+                  {t('Back to Login')}
                 </button>
               </motion.div>
             )}

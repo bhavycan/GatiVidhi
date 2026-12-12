@@ -2,12 +2,14 @@
 //   QT/26-27/0001   quotation      (QUOTATION_PREFIX, default QT)
 //   INV/26-27/0001  invoice        (INVOICE_PREFIX,   default INV)
 //   RCT/26-27/0001  payment receipt (RECEIPT_PREFIX,  default RCT)
+//   PO/26-27/0001   purchase order (PURCHASE_ORDER_PREFIX, default PO)
 const { counterModel } = require('../models/counterModel');
 
 const PREFIXES = {
   quotation: () => process.env.QUOTATION_PREFIX || 'QT',
   invoice: () => process.env.INVOICE_PREFIX || 'INV',
   receipt: () => process.env.RECEIPT_PREFIX || 'RCT',
+  purchaseOrder: () => process.env.PURCHASE_ORDER_PREFIX || 'PO',
 };
 
 const financialYear = (date = new Date()) => {

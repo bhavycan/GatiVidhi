@@ -31,9 +31,44 @@ const buildChartData = (tasks, startDate, endDate) => {
   return data
 }
 
+// On track / behind, from the server's schedule (utils/schedule.js). Assignee names are never sent to clients.
+const ScheduleSummary = ({ schedule }) => {
+  if (!schedule || schedule.state === 'unplanned') return null
+  const delayed = schedule.state === 'delayed'
+  const done = schedule.state === 'completed'
+  const next = (schedule.upcoming || []).slice(0, 3)
+  return (
+    <div className='px-2 pb-2'>
+      <div className={`flex items-center gap-2 rounded-lg px-3 py-2 ${delayed ? 'bg-amber-50 text-amber-800' : 'bg-emerald-50 text-emerald-800'}`}>
+        <i className={`text-lg ${done ? 'ri-trophy-line' : delayed ? 'ri-time-line' : 'ri-checkbox-circle-line'}`}></i>
+        <div className='leading-tight'>
+          <p className='text-sm font-bold'>
+            {done ? 'All work completed' : delayed ? `Running ${schedule.delayDays} day${schedule.delayDays === 1 ? '' : 's'} behind plan` : 'On schedule'}
+          </p>
+          {schedule.estimatedEndDate && !done && (
+            <p className='text-[11px] font-semibold opacity-80'>Planned handover {moment(schedule.estimatedEndDate).format('D MMM YYYY')}</p>
+          )}
+        </div>
+      </div>
+      {next.length > 0 && (
+        <div className='mt-2'>
+          <p className='text-[11px] font-bold uppercase opacity-50 mb-1'>Coming up</p>
+          {next.map((t) => (
+            <div key={t.name} className='flex justify-between text-xs font-semibold py-0.5'>
+              <span className='truncate pr-2'>{t.name}</span>
+              <span className='shrink-0 opacity-60'>{t.daysLeft === 0 ? 'today' : moment(t.dueDate).format('D MMM')}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 const TaskTree = ({ settaskOpen, taskData, startDate, endDate }) => {
   const tasks = taskData?.tasks || []
   const chartData = buildChartData(tasks, startDate, endDate)
+  const hasSchedule = taskData?.schedule && taskData.schedule.state !== 'unplanned'
 
   return (
     <motion.div
@@ -51,8 +86,10 @@ const TaskTree = ({ settaskOpen, taskData, startDate, endDate }) => {
         transition={{ duration: 0.5, ease: [0.25, 1, 0.5, 1] }}
         style={{ transformOrigin: 'bottom' }}
         onClick={e => e.stopPropagation()}
-        className="w-[90%] h-[40%] px-2 py-3 rounded-lg text-black bg-white shadow-lg"
+        className={`w-[90%] ${hasSchedule ? 'max-h-[75%] overflow-y-auto' : 'h-[40%]'} px-2 py-3 rounded-lg text-black bg-white shadow-lg flex flex-col`}
       >
+        <ScheduleSummary schedule={taskData?.schedule} />
+        <div className={hasSchedule ? 'h-[220px] shrink-0' : 'flex-1 min-h-0'}>
         {chartData.length === 0 ? (
           <div className='w-full h-full flex items-center justify-center'>
             <p className='text-sm opacity-40 font-semibold'>No data available.</p>
@@ -86,6 +123,7 @@ const TaskTree = ({ settaskOpen, taskData, startDate, endDate }) => {
             </LineChart>
           </ResponsiveContainer>
         )}
+        </div>
       </motion.div>
     </motion.div>
   )

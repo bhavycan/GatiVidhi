@@ -17,7 +17,8 @@ const usePushStatus = (role) => {
 
 // Dashboard card that invites the user to turn notifications on. Hidden when they are
 // already on, impossible here, or the card was dismissed in the last two weeks.
-export const PushPrompt = ({ role, message }) => {
+// `t` (optional) translates the fixed texts, e.g. on the worker screens.
+export const PushPrompt = ({ role, message, t = (s) => s }) => {
   const [status, refresh] = usePushStatus(role)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -58,15 +59,15 @@ export const PushPrompt = ({ role, message }) => {
             <i className='ri-notification-3-line text-xl'></i>
           </div>
           <div className='flex-1 min-w-0'>
-            <p className='font-bold text-sm'>Turn on notifications</p>
+            <p className='font-bold text-sm'>{t('Turn on notifications')}</p>
             <p className='text-xs font-semibold opacity-60 leading-4 mt-0.5'>{message}</p>
             {error && <p className='text-xs font-semibold text-red-600 mt-1'>{error}</p>}
             <div className='flex gap-2 mt-2'>
               <button onClick={turnOn} disabled={busy} className='px-3 py-1.5 rounded-lg bg-[#883bbc] text-white text-xs font-bold disabled:opacity-60 flex items-center gap-1'>
-                {busy ? <i className='ri-loader-4-line animate-spin'></i> : <i className='ri-check-line'></i>} Turn on
+                {busy ? <i className='ri-loader-4-line animate-spin'></i> : <i className='ri-check-line'></i>} {t('Turn on')}
               </button>
               <button onClick={dismiss} className='px-3 py-1.5 rounded-lg bg-white border border-[#883bbc]/20 text-xs font-bold text-[#883bbc]'>
-                Not now
+                {t('Not now')}
               </button>
             </div>
           </div>
@@ -86,7 +87,7 @@ const STATUS_TEXT = {
 }
 
 // Profile row: switch notifications on/off for this device and send a test.
-export const PushSettings = ({ role }) => {
+export const PushSettings = ({ role, t = (s) => s }) => {
   const [status, refresh] = usePushStatus(role)
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState({ text: '', ok: true })
@@ -99,7 +100,7 @@ export const PushSettings = ({ role }) => {
       else await enablePush(role)
       await refresh()
     } catch (e) {
-      setNote({ text: e?.response ? errorMessage(e) : e.message, ok: false })
+      setNote({ text: t(e?.response ? errorMessage(e) : e.message), ok: false })
     } finally {
       setBusy(false)
     }
@@ -109,9 +110,9 @@ export const PushSettings = ({ role }) => {
     setNote({ text: '', ok: true })
     try {
       await sendTestPush(role)
-      setNote({ text: 'Test sent — it should arrive in a few seconds.', ok: true })
+      setNote({ text: t('Test sent — it should arrive in a few seconds.'), ok: true })
     } catch (e) {
-      setNote({ text: errorMessage(e, 'Could not send a test notification'), ok: false })
+      setNote({ text: t(errorMessage(e, 'Could not send a test notification')), ok: false })
     }
   }
 
@@ -121,8 +122,8 @@ export const PushSettings = ({ role }) => {
       <div className='flex items-center gap-3'>
         <i className='ri-notification-3-line text-2xl text-[#883bbc]'></i>
         <div className='flex-1 min-w-0'>
-          <p className='font-bold text-sm'>Push notifications</p>
-          <p className='text-xs font-semibold opacity-60 leading-4'>{STATUS_TEXT[status] || STATUS_TEXT.unsupported}</p>
+          <p className='font-bold text-sm'>{t('Push notifications')}</p>
+          <p className='text-xs font-semibold opacity-60 leading-4'>{t(STATUS_TEXT[status] || STATUS_TEXT.unsupported)}</p>
         </div>
         {canToggle && (
           <button
@@ -138,7 +139,7 @@ export const PushSettings = ({ role }) => {
         )}
       </div>
       {status === 'on' && (
-        <button onClick={test} className='mt-2 text-xs font-bold text-[#883bbc] underline'>Send a test notification</button>
+        <button onClick={test} className='mt-2 text-xs font-bold text-[#883bbc] underline'>{t('Send a test notification')}</button>
       )}
       {note.text && <p className={`text-xs font-semibold mt-1 ${note.ok ? 'text-emerald-700' : 'text-red-600'}`}>{note.text}</p>}
     </div>
