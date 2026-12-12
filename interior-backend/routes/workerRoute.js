@@ -29,6 +29,15 @@ const {
   verifyWorkerOtpChangePasswordController,
   workerForgotPasswordSendOtpController,
   workerForgotPasswordResetController,
+  unassignProjectController,
+  workerAttendanceTodayController,
+  workerCheckInController,
+  workerCheckOutController,
+  workerAttendanceMonthController,
+  teamAttendanceController,
+  markAttendanceController,
+  deleteAttendanceController,
+  workerTasksController,
 } = require('../controllers/worker.controller');
 
 const route = express.Router();
@@ -46,11 +55,20 @@ route.post('/notifications/read', workerAuthentification, markWorkerNotification
 route.post('/update-self', workerAuthentification, updateWorkerSelfController);
 route.post('/send-otp', workerAuthentification, sendWorkerOtpController);
 route.post('/verify-change-password', workerAuthentification, verifyWorkerOtpChangePasswordController);
+route.get('/tasks', workerAuthentification, workerTasksController);
+route.get('/attendance/today', workerAuthentification, workerAttendanceTodayController);
+route.get('/attendance/mine', workerAuthentification, workerAttendanceMonthController);
+route.post('/attendance/check-in', workerAuthentification, workerCheckInController);
+route.post('/attendance/check-out', workerAuthentification, workerCheckOutController);
 
 // Admin auth
 route.post('/create', adminAuthentification, manageWorkers, createWorkerController);
 route.get('/all', adminAuthentification, getAllWorkersController);
 route.post('/assign-project', adminAuthentification, manageWorkers, assignProjectController);
+route.post('/unassign-project', adminAuthentification, manageWorkers, unassignProjectController);
+route.get('/attendance/team', adminAuthentification, teamAttendanceController);
+route.post('/attendance/team', adminAuthentification, manageWorkers, markAttendanceController);
+route.delete('/attendance/team/:id', adminAuthentification, manageWorkers, deleteAttendanceController);
 route.post('/delete', adminAuthentification, manageWorkers, deleteWorkerController);
 route.get('/updates/:projectId', adminAuthentification, requireProjectAccess(fromRequest('params', 'projectId')), getWorkerUpdatesForProjectController);
 route.get('/recent-images', adminAuthentification, getRecentWorkerImagesController);

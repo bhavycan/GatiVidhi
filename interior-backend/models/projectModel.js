@@ -24,6 +24,9 @@ const projectSchema = new Schema({
   modelGlbUrl: { type: String },
   // Team members (admin accounts) working on this project. Designers only see projects they are on.
   team: [{ type: mongoose.Schema.Types.ObjectId, ref: 'admin' }],
+  // Internal cost budget (what the firm plans to spend), set on the Budget screen. Never shown to the client.
+  // select: false keeps it out of every project read that does not ask for '+costBudget'.
+  costBudget: { type: Number, default: null, min: 0, select: false },
 })
 
 

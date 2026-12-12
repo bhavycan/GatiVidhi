@@ -1,4 +1,3 @@
-import moment from 'moment';
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useNavigate } from 'react-router-dom';
@@ -10,23 +9,116 @@ import { disablePushOnLogout, onNotificationsChanged, clearSystemNotifications }
 import ImagePickerSheet from '../components/common/ImagePickerSheet'
 import { PushPrompt } from '../components/common/PushControls.jsx'
 import { Avatar } from '../components/common/Avatar.jsx'
+import { errorMessage } from '../lib/http.js'
+import { useWorkerLang } from './i18n.js'
+import LanguageToggle from './LanguageToggle.jsx'
 
 // Wrapper that shows a Camera / Gallery picker sheet on click
-const PickerButton = ({ onChange, multiple = false, className, children }) => {
+const PickerButton = ({ onChange, multiple = false, className, children, t, label }) => {
   const [open, setOpen] = useState(false)
   return (
     <>
-      <div className={className} onClick={() => setOpen(true)}>
+      <div className={className} onClick={() => setOpen(true)} role='button' aria-label={label}>
         {children}
       </div>
-      <ImagePickerSheet open={open} onClose={() => setOpen(false)} onChange={onChange} multiple={multiple} />
+      <ImagePickerSheet open={open} onClose={() => setOpen(false)} onChange={onChange} multiple={multiple} t={t} />
     </>
   )
 }
 
+// Today's check-in/out for the chosen project, and days on site this month.
+const AttendanceCard = ({ project, records, monthDays, onChange, t, formatTime }) => {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const record = project ? records.find((r) => String(r.projectId) === String(project._id)) : null
+  const checkedIn = record && !record.checkOutAt
+
+  const act = async (kind) => {
+    setBusy(true)
+    setError('')
+    try {
+      await axios.post(`${API_BASE}/worker/attendance/${kind}`, { projectId: project._id }, { withCredentials: true })
+      await onChange()
+    } catch (err) {
+      setError(t(errorMessage(err, 'Something went wrong')))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className='w-full mt-[6%] px-4 py-4 rounded-2xl bg-white/80 backdrop-blur-sm border border-white'>
+      <div className='flex items-center justify-between gap-3'>
+        <div className='flex items-center gap-3 min-w-0'>
+          <div className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${checkedIn ? 'bg-emerald-500' : record ? 'bg-[#883bbc]' : 'bg-[#883bbc]/15'}`}>
+            <i className={`text-xl ${record ? 'ri-map-pin-user-fill text-white' : 'ri-map-pin-line text-[#883bbc]'}`}></i>
+          </div>
+          <div className='min-w-0 leading-5'>
+            <p className='font-bold text-base'>{t('Attendance today')}</p>
+            <p className='text-sm font-semibold opacity-70 truncate'>
+              {!project
+                ? t('Choose a project above to check in.')
+                : !record
+                  ? t('Not checked in yet')
+                  : record.checkOutAt
+                    ? t('Checked out at {time}', { time: formatTime(record.checkOutAt) })
+                    : t('Checked in at {time}', { time: formatTime(record.checkInAt) })}
+            </p>
+          </div>
+        </div>
+      </div>
+      {project && (
+        <div className='flex gap-2 mt-3'>
+          {checkedIn ? (
+            <button onClick={() => act('check-out')} disabled={busy} className='flex-1 py-3 rounded-xl border-2 border-[#883bbc] text-[#883bbc] font-bold text-base active:scale-95 transition-transform disabled:opacity-60'>
+              {busy ? <i className='ri-loader-4-line animate-spin'></i> : <><i className='ri-logout-circle-r-line mr-1'></i>{t('Check out')}</>}
+            </button>
+          ) : (
+            <button onClick={() => act('check-in')} disabled={busy} className='flex-1 py-3 rounded-xl bg-emerald-600 text-white font-bold text-base active:scale-95 transition-transform disabled:opacity-60'>
+              {busy ? <i className='ri-loader-4-line animate-spin'></i> : <><i className='ri-login-circle-line mr-1'></i>{t('Check in')}</>}
+            </button>
+          )}
+        </div>
+      )}
+      {error && <p className='text-red-500 font-semibold text-sm mt-2'>{error}</p>}
+      <p className='text-xs font-semibold opacity-60 mt-2'>
+        {monthDays === 1 ? t('This month: 1 day on site') : t('This month: {n} days on site', { n: monthDays })} · {t('Sending site photos also marks you present.')}
+      </p>
+    </div>
+  )
+}
+
+const MyTasks = ({ tasks, t, formatDate }) => {
+  if (!tasks.length) return null
+  return (
+    <div className='w-full mt-[6%] px-4 py-4 rounded-2xl bg-white/80 backdrop-blur-sm border border-white'>
+      <p className='font-bold text-base mb-2'><i className='ri-task-line text-[#883bbc] mr-1'></i>{t('My tasks')}</p>
+      <div className='flex flex-col gap-2'>
+        {tasks.map((task) => {
+          const overdue = task.daysLeft !== null && task.daysLeft < 0
+          const due = task.daysLeft === null
+            ? null
+            : overdue
+              ? (task.daysLeft === -1 ? t('Overdue by 1 day') : t('Overdue by {n} days', { n: -task.daysLeft }))
+              : task.daysLeft === 0 ? t('Due today') : t('Due {date}', { date: formatDate(task.dueDate) })
+          return (
+            <div key={`${task.projectId}:${task.name}`} className={`rounded-xl px-3 py-2 border ${overdue ? 'bg-red-50 border-red-200' : 'bg-white border-[#883bbc]/15'}`}>
+              <p className='font-bold text-sm'>{task.name}</p>
+              <p className='text-xs font-semibold opacity-70'>
+                {task.projectName} · {t(task.status)}{due ? <> · <span className={overdue ? 'text-red-600 font-bold' : ''}>{due}</span></> : null}
+              </p>
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
 const WorkerDashboard = () => {
-  const date = moment().format('LL');
-  const day = moment().format('dddd');
+  const { lang, t, formatDate, formatTime } = useWorkerLang();
+  const date = formatDate(new Date(), { day: 'numeric', month: 'long', year: 'numeric' });
+  const day = formatDate(new Date(), { weekday: 'long' });
   const navigate = useNavigate();
 
   const handleLogout = async () => {
@@ -55,14 +147,42 @@ const WorkerDashboard = () => {
   const [notifications, setNotifications] = useState([]);
   const [lightbox, setLightbox] = useState(null);
   const [videoModal, setVideoModal] = useState(null);
+  const [attendance, setAttendance] = useState([]);
+  const [monthDays, setMonthDays] = useState(0);
+  const [myTasks, setMyTasks] = useState([]);
 
   const fetchProfile = async () => {
     try {
       const { data } = await axios.get(`${API_BASE}/worker/profile`, { withCredentials: true });
       setWorkerInfo(data?.worker);
-      setProjects(data?.projects || []);
+      const list = data?.projects || [];
+      setProjects(list);
+      // One site: open it straight away.
+      if (list.length === 1) handleProjectSelect(list[0].projectName, list);
     } catch (err) {
       console.error('Worker fetch failed:', err.message);
+    }
+  };
+
+  const fetchAttendance = async () => {
+    try {
+      const [today, month] = await Promise.all([
+        axios.get(`${API_BASE}/worker/attendance/today`, { withCredentials: true }),
+        axios.get(`${API_BASE}/worker/attendance/mine`, { withCredentials: true }),
+      ]);
+      setAttendance(today.data?.records || []);
+      setMonthDays(month.data?.days || 0);
+    } catch {
+      // the card shows "not checked in"; the worker can retry
+    }
+  };
+
+  const fetchTasks = async () => {
+    try {
+      const { data } = await axios.get(`${API_BASE}/worker/tasks`, { withCredentials: true });
+      setMyTasks(data?.tasks || []);
+    } catch {
+      setMyTasks([]);
     }
   };
 
@@ -88,12 +208,17 @@ const WorkerDashboard = () => {
   useEffect(() => {
     fetchProfile();
     fetchNotifications();
-    // A push arrived or the app came back to the foreground: refresh the banner.
-    return onNotificationsChanged(fetchNotifications);
+    fetchAttendance();
+    fetchTasks();
+    // A push arrived or the app came back to the foreground: refresh the banner and tasks.
+    return onNotificationsChanged(() => {
+      fetchNotifications();
+      fetchTasks();
+    });
   }, []);
 
-  const handleProjectSelect = async (projectName) => {
-    const project = projects.find(p => p.projectName === projectName);
+  const handleProjectSelect = async (projectName, list = projects) => {
+    const project = list.find(p => p.projectName === projectName);
     if (!project) return;
     setSelectedProject(project);
     setShowForm(false);
@@ -137,7 +262,7 @@ const WorkerDashboard = () => {
     e.preventDefault();
     if (!selectedProject) return;
     if (images.length < 3) {
-      setError('Please upload at least 3 site photos.');
+      setError(t('Please upload at least 3 site photos.'));
       return;
     }
     setSubmitting(true);
@@ -162,8 +287,9 @@ const WorkerDashboard = () => {
       videoPreviews.forEach(url => URL.revokeObjectURL(url));
       setVideos([]);
       setVideoPreviews([]);
+      fetchAttendance();
     } catch (err) {
-      setError(err.response?.data || 'Failed to submit update');
+      setError(t(errorMessage(err, 'Failed to submit update')));
     } finally {
       setSubmitting(false);
     }
@@ -196,6 +322,7 @@ const WorkerDashboard = () => {
             />
             <button
               onClick={() => setLightbox(null)}
+              aria-label={t('Close')}
               className='absolute top-4 right-4 w-10 h-10 rounded-full bg-white/20 text-white flex items-center justify-center text-xl'
             >
               <i className='ri-close-line'></i>
@@ -227,6 +354,7 @@ const WorkerDashboard = () => {
             />
             <button
               onClick={() => setVideoModal(null)}
+              aria-label={t('Close')}
               className='absolute top-4 right-4 w-10 h-10 rounded-full bg-white/20 text-white flex items-center justify-center text-xl'
             >
               <i className='ri-close-line'></i>
@@ -252,25 +380,26 @@ const WorkerDashboard = () => {
           {/* Header */}
           <header className='shrink-0'>
             <div className="title w-full text-4xl md:text-5xl font-semibold tracking-tight mt-[6%] flex items-center gap-[3%]">
-              <button onClick={() => navigate('/worker/account')} aria-label='My profile' className='shrink-0 rounded-full active:scale-95 transition-transform'>
+              <button onClick={() => navigate('/worker/account')} aria-label={t('My profile')} className='shrink-0 rounded-full active:scale-95 transition-transform'>
                 <Avatar url={workerInfo?.avatarUrl} name={workerInfo?.name} size={44} />
               </button>
-              <h1>Hi</h1>
+              <h1>{t('Hi')}</h1>
               <h1 className='text-white'>{workerInfo?.name || 'Worker'} <span className='inline-block text-black'>!</span></h1>
             </div>
             <div className='subtitle w-full md:w-[65%] font-semibold mt-[1%] text-md opacity-70 leading-5 pl-[1%]'>
-              <h4>Ready to post today's site update?</h4>
+              <h4>{t("Ready to post today's site update?")}</h4>
             </div>
 
-            <div className='flex items-center mt-[2%] gap-2'>
+            <div className='flex items-center flex-wrap mt-[2%] gap-2'>
                 <button onClick={() => navigate('/worker/account')} className='flex items-center gap-2 px-3 py-2 bg-white/20 rounded-lg text-white font-semibold text-sm hover:bg-white/30 transition-colors'>
                   <i className='ri-user-line text-lg'></i>
-                  <span>Profile</span>
+                  <span>{t('Profile')}</span>
                 </button>
                 <button onClick={handleLogout} className='flex items-center gap-2 px-3 py-2 bg-white/20 rounded-lg text-white font-semibold text-sm hover:bg-white/30 transition-colors'>
                   <i className='ri-logout-box-r-line text-lg'></i>
-                  <span>Logout</span>
+                  <span>{t('Logout')}</span>
                 </button>
+                <LanguageToggle className='ml-auto' />
               </div>
             <div className='date-create w-full flex items-center mt-[3%] justify-between'>
               <div className='date flex pb-4 border-b-2 border-white items-center w-[50%] gap-4'>
@@ -287,7 +416,7 @@ const WorkerDashboard = () => {
           {/* Scrollable content */}
           <section ref={parent} className='w-full flex-1 relative z-10 overflow-y-auto overflow-x-hidden pb-6'>
             <div className='mt-[6%]'>
-              <PushPrompt role='worker' message='Get told right away when you are assigned to a project or a retake is needed.' />
+              <PushPrompt role='worker' t={t} message={t('Get told right away when you are assigned to a project or a retake is needed.')} />
             </div>
 
             {/* Retake notifications */}
@@ -305,13 +434,13 @@ const WorkerDashboard = () => {
                         <i className='ri-refresh-line text-red-500 text-lg'></i>
                       </div>
                       <div>
-                        <p className='font-bold text-sm text-red-600'>Retake Requested</p>
+                        <p className='font-bold text-sm text-red-600'>{t('New for you')}</p>
                         {notifications.map((n, i) => (
-                          <p key={i} className='text-sm opacity-80 leading-5 mt-0.5'>{n.message}</p>
+                          <p key={i} className='text-sm opacity-80 leading-5 mt-0.5'>{t(n.message)}</p>
                         ))}
                       </div>
                     </div>
-                    <button onClick={dismissNotifications} className='shrink-0 text-red-400 active:scale-90 transition-transform'>
+                    <button onClick={dismissNotifications} aria-label={t('Dismiss')} className='shrink-0 text-red-400 active:scale-90 transition-transform'>
                       <i className='ri-close-line text-xl'></i>
                     </button>
                   </div>
@@ -327,7 +456,7 @@ const WorkerDashboard = () => {
                 </div>
                 <div className='font-semibold leading-5'>
                   <h3 className='text-lg'>{workerInfo.name}</h3>
-                  <h4 className='text-sm opacity-60'>Site Worker</h4>
+                  <h4 className='text-sm opacity-60'>{t('Site Worker')}</h4>
                 </div>
               </div>
             )}
@@ -338,21 +467,28 @@ const WorkerDashboard = () => {
                 <figure className='w-8 h-8 shrink-0'>
                   <img className='w-full h-full object-cover' src='/images/hearts.png' alt='' />
                 </figure>
-                <h2 className='text-lg font-bold'>Select Project</h2>
+                <h2 className='text-lg font-bold'>{t('Select Project')}</h2>
               </div>
 
               {projectNames.length > 0 ? (
                 <Dropdown
+                  key={`${lang}-${projectNames.length}`}
                   option={projectNames}
-                  placeholder='Choose a project'
-                  onSelect={handleProjectSelect}
+                  placeholder={selectedProject?.projectName || t('Choose a project')}
+                  onSelect={(name) => handleProjectSelect(name)}
                 />
               ) : (
                 <div className='w-full py-4 px-4 rounded-xl bg-white/20 backdrop-blur-sm border border-white/30 text-center'>
-                  <p className='font-semibold opacity-70'>No projects assigned yet</p>
+                  <p className='font-semibold opacity-70'>{t('No projects assigned yet')}</p>
                 </div>
               )}
             </div>
+
+            {projectNames.length > 0 && (
+              <AttendanceCard project={selectedProject} records={attendance} monthDays={monthDays} onChange={fetchAttendance} t={t} formatTime={formatTime} />
+            )}
+
+            <MyTasks tasks={myTasks} t={t} formatDate={formatDate} />
 
             {/* After project selected */}
             <AnimatePresence mode='wait'>
@@ -380,9 +516,9 @@ const WorkerDashboard = () => {
                           <i className='ri-check-line text-xl text-white'></i>
                         </div>
                         <div className='font-semibold leading-5'>
-                          <h3 className='text-base'>Update already posted</h3>
+                          <h3 className='text-base'>{t('Update already posted')}</h3>
                           <h4 className='text-sm opacity-60'>
-                            {moment(todayUpdate.date).format('hh:mm A')} · {moment(todayUpdate.date).format('Do MMM YYYY')}
+                            {formatTime(todayUpdate.date)} · {formatDate(todayUpdate.date, { day: 'numeric', month: 'short', year: 'numeric' })}
                           </h4>
                         </div>
                       </div>
@@ -408,7 +544,7 @@ const WorkerDashboard = () => {
 
                       {todayUpdate.updateVideos?.length > 0 && (
                         <div className='mb-3'>
-                          <p className='text-xs font-bold opacity-60 mb-1'>Videos ({todayUpdate.updateVideos.length})</p>
+                          <p className='text-xs font-bold opacity-60 mb-1'>{t('Videos ({n})', { n: todayUpdate.updateVideos.length })}</p>
                           <div className='flex gap-2 overflow-x-auto pb-2'>
                             {todayUpdate.updateVideos.map((src, i) => (
                               <div
@@ -435,7 +571,7 @@ const WorkerDashboard = () => {
                         onClick={() => setShowForm(true)}
                         className='w-full py-3 mt-2 rounded-xl bg-[#883bbc] text-white font-bold text-base active:scale-95 transition-transform'
                       >
-                        <i className='ri-add-line mr-2'></i>Create Another Update
+                        <i className='ri-add-line mr-2'></i>{t('Create Another Update')}
                       </button>
                     </motion.div>
                   ) : (
@@ -450,7 +586,7 @@ const WorkerDashboard = () => {
                         <figure className='w-8 h-8 shrink-0'>
                           <img className='w-full h-full object-cover' src='/images/hearts.png' alt='' />
                         </figure>
-                        <h2 className='text-lg font-bold'>Post Update</h2>
+                        <h2 className='text-lg font-bold'>{t('Post Update')}</h2>
                       </div>
 
                       <form onSubmit={handleSubmit} className='flex flex-col gap-4'>
@@ -461,7 +597,7 @@ const WorkerDashboard = () => {
                           <textarea
                             value={notes}
                             onChange={e => setNotes(e.target.value)}
-                            placeholder='Site notes for today...'
+                            placeholder={t('Site notes for today...')}
                             rows={4}
                             className='w-full border border-black rounded-xl bg-white px-4 py-3 text-base font-semibold outline-none resize-none'
                           />
@@ -470,9 +606,9 @@ const WorkerDashboard = () => {
                         {/* Image upload — editable grid */}
                         <div className='w-full'>
                           <p className='text-sm font-semibold opacity-70 mb-2'>
-                            Photos (min. 3) · {images.length} selected
+                            {t('Photos (min. 3) · {n} selected', { n: images.length })}
                             {images.length > 0 && images.length < 3 && (
-                              <span className='text-red-400 ml-1'>— need {3 - images.length} more</span>
+                              <span className='text-red-400 ml-1'>{t('— need {n} more', { n: 3 - images.length })}</span>
                             )}
                           </p>
                           <div className='flex gap-2 overflow-x-auto pb-2'>
@@ -487,6 +623,7 @@ const WorkerDashboard = () => {
                                 {/* Delete */}
                                 <button
                                   type='button'
+                                  aria-label={t('Remove photo')}
                                   onClick={() => deletePhoto(i)}
                                   className='absolute top-0.5 right-0.5 w-5 h-5 rounded-full bg-red-500 text-white flex items-center justify-center text-xs'
                                 >
@@ -494,6 +631,8 @@ const WorkerDashboard = () => {
                                 </button>
                                 {/* Replace */}
                                 <PickerButton
+                                  t={t}
+                                  label={t('Replace photo')}
                                   className='absolute bottom-0.5 right-0.5 w-5 h-5 rounded-full bg-blue-500 text-white flex items-center justify-center text-xs cursor-pointer'
                                   onChange={e => { if (e.target.files[0]) replacePhoto(i, e.target.files[0]) }}
                                 >
@@ -504,11 +643,13 @@ const WorkerDashboard = () => {
                             {/* Add slot */}
                             <PickerButton
                               multiple
+                              t={t}
+                              label={t('Add Photo')}
                               className='shrink-0 w-20 h-20 rounded-xl border-2 border-dashed border-[#883bbc]/40 flex flex-col items-center justify-center cursor-pointer hover:border-[#883bbc] transition-colors'
                               onChange={handleImageChange}
                             >
                               <i className='ri-image-add-line text-2xl text-[#883bbc] opacity-60'></i>
-                              <span className='text-[10px] font-semibold opacity-50 mt-0.5'>Add</span>
+                              <span className='text-[10px] font-semibold opacity-50 mt-0.5'>{t('Add')}</span>
                             </PickerButton>
                           </div>
                         </div>
@@ -516,7 +657,7 @@ const WorkerDashboard = () => {
                         {/* Video upload */}
                         <div className='w-full'>
                           <p className='text-sm font-semibold opacity-70 mb-2'>
-                            Videos (optional) · {videos.length} selected
+                            {t('Videos (optional) · {n} selected', { n: videos.length })}
                           </p>
                           <div className='flex gap-2 overflow-x-auto pb-2'>
                             {videoPreviews.map((src, i) => (
@@ -532,6 +673,7 @@ const WorkerDashboard = () => {
                                 </div>
                                 <button
                                   type='button'
+                                  aria-label={t('Remove video')}
                                   onClick={() => {
                                     URL.revokeObjectURL(src)
                                     setVideos(prev => prev.filter((_, j) => j !== i))
@@ -545,7 +687,7 @@ const WorkerDashboard = () => {
                             ))}
                             <label className='shrink-0 w-24 h-20 rounded-xl border-2 border-dashed border-[#883bbc]/40 flex flex-col items-center justify-center cursor-pointer hover:border-[#883bbc] transition-colors bg-white/20'>
                               <i className='ri-video-add-line text-2xl text-[#883bbc] opacity-60'></i>
-                              <span className='text-[10px] font-semibold opacity-50 mt-0.5'>Add Video</span>
+                              <span className='text-[10px] font-semibold opacity-50 mt-0.5'>{t('Add Video')}</span>
                               <input
                                 type='file'
                                 accept='video/mp4,video/quicktime,video/webm,video/avi'
@@ -570,7 +712,7 @@ const WorkerDashboard = () => {
                           disabled={submitting}
                           className='w-full py-3 rounded-xl bg-[#883bbc] text-white font-bold text-base active:scale-95 transition-transform disabled:opacity-60'
                         >
-                          {submitting ? 'Posting...' : 'Submit Update'}
+                          {submitting ? t('Posting...') : t('Submit Update')}
                         </button>
 
                         {showForm && (
@@ -579,7 +721,7 @@ const WorkerDashboard = () => {
                             onClick={() => setShowForm(false)}
                             className='w-full py-3 rounded-xl border border-[#883bbc] text-[#883bbc] font-bold text-base active:scale-95 transition-transform'
                           >
-                            Cancel
+                            {t('Cancel')}
                           </button>
                         )}
                       </form>
@@ -596,11 +738,11 @@ const WorkerDashboard = () => {
                   <i className='ri-arrow-up-fill text-2xl text-white opacity-90'></i>
                 </div>
                 <div className='text-md opacity-80 leading-5 font-bold'>
-                  <h4>Scroll Up</h4>
+                  <h4>{t('Scroll Up')}</h4>
                 </div>
               </div>
-              <h4 className='w-fit mt-[2%] px-2 backdrop-blur-md rounded-md text-4xl md:text-5xl font-bold'>Keep Up</h4>
-              <h2 className='w-full text-5xl md:text-7xl font-bold text-black/50'>The Work<span className='inline-block text-black'>!</span></h2>
+              <h4 className='w-fit mt-[2%] px-2 backdrop-blur-md rounded-md text-4xl md:text-5xl font-bold'>{t('Keep Up')}</h4>
+              <h2 className='w-full text-5xl md:text-7xl font-bold text-black/50'>{t('The Work')}<span className='inline-block text-black'>!</span></h2>
             </article>
 
           </section>

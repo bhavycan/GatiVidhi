@@ -2,6 +2,7 @@
 //
 //   notifyClient(projectId, type, message)   → in-app notification on the project + push to the client
 //   notifyTeam(projectId, { title, body })   → in-app activity + push to owners/managers and the project's designers
+//   notifyAdmin(adminId, projectId, {...})   → in-app activity + push to one team member
 //   notifyWorker(workerId, message)          → in-app worker notification + push to the worker
 //
 // Push and in-app stay in step through the push `tag`: the in-app entry stores the same tag, and
@@ -91,6 +92,16 @@ const notifyTeam = async (projectId, { title, body, url = '/admin/profile', tag,
   }
 };
 
+// One team member (e.g. a task was assigned to them): in-app activity + push.
+const notifyAdmin = async (adminId, projectId, { title, body, url = '/admin/task', tag, kind = 'activity' } = {}) => {
+  try {
+    await adminNotificationModel.create({ adminId, projectId, kind, title: title || '', message: body || title || '', url, tag: tag || '' });
+    await sendPush('admin', [adminId], { title, body, url, tag });
+  } catch (error) {
+    log('ADMIN')(error);
+  }
+};
+
 const notifyWorker = async (workerId, message, { url = '/worker/profile' } = {}) => {
   try {
     const tag = `worker-${workerId}`;
@@ -125,4 +136,4 @@ const markSeen = async (role, owner, tag) => {
   }
 };
 
-module.exports = { notifyClient, notifyTeam, notifyWorker, markSeen, CLIENT_ROUTES };
+module.exports = { notifyClient, notifyTeam, notifyAdmin, notifyWorker, markSeen, CLIENT_ROUTES };

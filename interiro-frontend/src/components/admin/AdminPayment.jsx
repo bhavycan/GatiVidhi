@@ -7,6 +7,8 @@ import AdminNavbar from '../../templates/AdminNavbar'
 import { API_BASE } from '../../config.js'
 import { errorMessage } from '../../lib/http.js'
 import DocumentViewer from '../common/DocumentViewer.jsx'
+import AnimatedDropdown from '../common/AnimatedDropdown.jsx'
+import { CATEGORIES, categoryOf } from '../../lib/finance.js'
 
 // ── Toast (same pattern as AdminUpdate) ────────────────────────────────────
 import { createPortal } from 'react-dom'
@@ -163,6 +165,8 @@ const AdminPayment = () => {
   const [spendName, setSpendName]         = useState('')
   const [spendAmount, setSpendAmount]     = useState('')
   const [spendDate, setSpendDate]         = useState(() => new Date().toISOString().slice(0, 10))
+  const [spendProjectId, setSpendProjectId] = useState('')
+  const [spendCategory, setSpendCategory] = useState('material')
   const [addingSpend, setAddingSpend]     = useState(false)
   const [deletingSpend, setDeletingSpend] = useState(null)
 
@@ -351,7 +355,7 @@ const AdminPayment = () => {
     setAddingSpend(true)
     try {
       const { data } = await axios.post(`${API_BASE}/payment/spending`,
-        { name: spendName.trim(), amount: Number(spendAmount), date: spendDate },
+        { name: spendName.trim(), amount: Number(spendAmount), date: spendDate, projectId: spendProjectId || null, category: spendCategory },
         { withCredentials: true }
       )
       setSpendings(prev => [data.spending, ...prev])
@@ -359,8 +363,8 @@ const AdminPayment = () => {
       setSpendAmount('')
       setSpendDate(new Date().toISOString().slice(0, 10))
       showToast('Spending added!')
-    } catch {
-      showToast('Failed to add spending')
+    } catch (err) {
+      showToast(errorMessage(err, 'Failed to add spending'))
     } finally {
       setAddingSpend(false)
     }
@@ -371,8 +375,8 @@ const AdminPayment = () => {
     try {
       await axios.delete(`${API_BASE}/payment/spending/${id}`, { withCredentials: true })
       setSpendings(prev => prev.filter(s => s._id !== id))
-    } catch {
-      showToast('Failed to delete')
+    } catch (err) {
+      showToast(errorMessage(err, 'Failed to delete'))
     } finally {
       setDeletingSpend(null)
     }
@@ -923,6 +927,9 @@ const AdminPayment = () => {
             <div className='flex items-center gap-2 border-b-2 border-zinc-400 pb-3 mb-4'>
               <i className='ri-wallet-3-line text-[#883bbc] text-xl'></i>
               <h1 className='text-xl font-bold'>Spendings</h1>
+              <button type='button' onClick={() => navigate('/admin/budget')} className='ml-auto text-xs font-bold text-[#883bbc] flex items-center gap-1'>
+                Budget per project <i className='ri-arrow-right-line'></i>
+              </button>
             </div>
 
             {/* Add form */}
@@ -961,6 +968,36 @@ const AdminPayment = () => {
                   />
                 </div>
               </div>
+              <div className='flex gap-3'>
+                <div className='flex-1 min-w-0'>
+                  <label className='block text-sm font-semibold mb-1.5 opacity-70'>Project</label>
+                  <AnimatedDropdown
+                    compact
+                    ariaLabel='Project'
+                    label='General (no project)'
+                    options={[{ _id: '', projectName: 'General (no project)' }, ...projects]}
+                    selected={projects.find(p => p._id === spendProjectId) || { _id: '', projectName: 'General (no project)' }}
+                    onSelect={p => setSpendProjectId(p._id)}
+                    renderSelected={p => p.projectName}
+                    renderOption={p => <span className='font-semibold'>{p.projectName}</span>}
+                    buttonClassName='w-full text-left bg-gradient-to-tl from-[#F7D6F3] to-transparent border border-[#883bbc] rounded-full px-4 py-2 text-sm font-semibold truncate'
+                  />
+                </div>
+                <div className='flex-1 min-w-0'>
+                  <label className='block text-sm font-semibold mb-1.5 opacity-70'>Category</label>
+                  <AnimatedDropdown
+                    compact
+                    ariaLabel='Category'
+                    label='Category'
+                    options={CATEGORIES}
+                    selected={categoryOf(spendCategory)}
+                    onSelect={c => setSpendCategory(c.key)}
+                    renderSelected={c => c.label}
+                    renderOption={c => <span className='font-semibold'><i className={`${c.icon} mr-1`}></i>{c.label}</span>}
+                    buttonClassName='w-full text-left bg-gradient-to-tl from-[#F7D6F3] to-transparent border border-[#883bbc] rounded-full px-4 py-2 text-sm font-semibold truncate'
+                  />
+                </div>
+              </div>
               <motion.button
                 type='submit'
                 whileTap={{ scale: 0.97 }}
@@ -991,12 +1028,17 @@ const AdminPayment = () => {
                   >
                     <div>
                       <p className='text-sm font-bold leading-5'>{s.name}</p>
-                      <p className='text-xs opacity-50 font-semibold mt-0.5'>{formatDate(s.date)}</p>
+                      <p className='text-xs opacity-50 font-semibold mt-0.5'>
+                        {formatDate(s.date)} · {s.projectName || 'General'} · {categoryOf(s.category).label}
+                      </p>
                     </div>
                     <div className='flex items-center gap-3'>
                       <span className='text-sm font-black text-[#883bbc]'>
                         ₹{Number(s.amount).toLocaleString('en-IN')}
                       </span>
+                      {s.purchaseOrderId ? (
+                        <i className='ri-shopping-cart-2-line text-[#883bbc] opacity-60' title='From a purchase order'></i>
+                      ) : (
                       <motion.button
                         whileTap={{ scale: 0.9 }}
                         onClick={() => handleDeleteSpend(s._id)}
@@ -1008,6 +1050,7 @@ const AdminPayment = () => {
                           : <i className='ri-delete-bin-line text-sm'></i>
                         }
                       </motion.button>
+                      )}
                     </div>
                   </motion.div>
                 ))}

@@ -57,10 +57,8 @@ const deleteProjectCascade = async (project) => {
     quotationModel.deleteMany({ projectId }),
     adminNotificationModel.deleteMany({ projectId }),
     // Spending entries are kept as financial history (they store projectName).
-    workerModel.updateMany(
-      { assignedProjectId: projectId },
-      { $set: { assignedProjectId: null, assignedClientId: null } }
-    ),
+    // Attendance and purchase orders are kept as history (they store the project name).
+    workerModel.updateMany({ assignedProjectIds: projectId }, { $pull: { assignedProjectIds: projectId } }),
   ]);
   await projectModel.deleteOne({ _id: projectId });
 

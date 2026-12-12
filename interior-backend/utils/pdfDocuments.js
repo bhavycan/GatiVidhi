@@ -465,6 +465,67 @@ const describeInstallment = ({ plan, installment, project, client }) => {
   };
 };
 
+const PO_STAMPS = {
+  draft: { text: 'DRAFT', color: MUTED },
+  cancelled: { text: 'CANCELLED', color: '#dc2626' },
+  received: { text: 'RECEIVED', color: '#059669' },
+};
+
+// Purchase order to a vendor. Rates here are the firm's cost prices, never the client's.
+const describePurchaseOrder = ({ order }) => {
+  const totals = [['Subtotal', money(order.subtotal), order.subtotal]];
+  if (order.taxPercent > 0) totals.push([`GST @ ${qty(order.taxPercent)}%`, money(order.taxAmount), order.taxAmount]);
+  totals.push(['Total', money(order.total), order.total]);
+  const v = order.vendor || {};
+  const meta = [['No.', order.number], ['Date', formatDate(order.orderedAt || order.createdAt)]];
+  if (order.expectedDate) meta.push(['Deliver by', formatDate(order.expectedDate)]);
+
+  return {
+    filename: `Purchase-Order-${order.number}`,
+    docTitle: `Purchase order ${order.number}`,
+    heading: 'PURCHASE ORDER',
+    meta,
+    parties: [
+      {
+        label: 'Vendor',
+        title: v.name,
+        lines: [v.contactPerson, v.phone, v.email, v.address, v.gstin ? `GSTIN ${v.gstin}` : null].filter(Boolean),
+      },
+      {
+        label: 'Deliver to',
+        title: order.projectName,
+        lines: [order.deliveryAddress, order.createdByName ? `Ordered by ${order.createdByName}` : null].filter(Boolean),
+      },
+    ],
+    columns: [
+      { key: 'n', label: '#', width: 26 },
+      { key: 'description', label: 'Description', width: 229 },
+      { key: 'qty', label: 'Qty', width: 50, align: 'right', type: 'number' },
+      { key: 'unit', label: 'Unit', width: 45 },
+      { key: 'rate', label: 'Rate', width: 80, align: 'right', type: 'money' },
+      { key: 'amount', label: 'Amount', width: CONTENT_WIDTH - 430, align: 'right', bold: true, type: 'money' },
+    ],
+    rows: groupedRows(order.items),
+    totals,
+    words: amountInWords(order.total),
+    blocks: [
+      { heading: 'Notes', paragraphs: [order.notes].filter(Boolean) },
+      {
+        heading: 'Please note',
+        paragraphs: [
+          `Quote PO number ${order.number} on your invoice and delivery challan.`,
+          brand.gstin ? `Bill to ${brand.companyName}, GSTIN ${brand.gstin}.` : `Bill to ${brand.companyName}.`,
+        ],
+      },
+    ].filter((b) => b.paragraphs.length),
+    banner: order.status === 'received' && order.receivedAt
+      ? { title: `Goods received on ${formatDate(order.receivedAt)}`, note: '' }
+      : null,
+    stamp: PO_STAMPS[order.status] || null,
+    footer: `${brand.companyName} · Purchase order ${order.number} · Generated with ${brand.appName}`,
+  };
+};
+
 // ── PDF ─────────────────────────────────────────────────────────────────────
 
 const renderPdf = async (d) => {
@@ -512,6 +573,7 @@ const sendPdf = (res, buffer, filename) => {
 module.exports = {
   describeQuotation,
   describeInstallment,
+  describePurchaseOrder,
   renderPdf,
   renderQuotationPdf,
   renderInstallmentPdf,

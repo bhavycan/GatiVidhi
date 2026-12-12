@@ -8,6 +8,8 @@ import { API_BASE } from '../config.js'
 import { errorMessage } from '../lib/http.js'
 import { rememberRole, useResumeSession } from '../lib/session.js'
 import { BRAND, copyright } from '../brand.js'
+import { useWorkerLang } from './i18n.js'
+import LanguageToggle from './LanguageToggle.jsx'
 
 const WorkerLogin = () => {
   const [email, setEmail] = useState('')
@@ -17,6 +19,7 @@ const WorkerLogin = () => {
   const [showForgot, setShowForgot] = useState(false)
   const [loading, setLoading] = useState(false)
   const navigate = useNavigate()
+  const { t } = useWorkerLang()
   useResumeSession('worker')
 
   const handleSubmit = async (e) => {
@@ -33,7 +36,7 @@ const WorkerLogin = () => {
       rememberRole('worker')
       navigate('/worker/profile')
     } catch (err) {
-      setError(errorMessage(err, 'Something went wrong'))
+      setError(t(errorMessage(err, 'Something went wrong')))
     } finally {
       setLoading(false)
     }
@@ -42,7 +45,7 @@ const WorkerLogin = () => {
   return (
     <div className='login w-full min-h-screen relative overflow-hidden'>
       <AnimatePresence>
-        {showForgot && <ForgotPassword role='worker' onClose={() => setShowForgot(false)} />}
+        {showForgot && <ForgotPassword role='worker' t={t} onClose={() => setShowForgot(false)} />}
       </AnimatePresence>
 
       <section className='overflow-hidden -z-10'>
@@ -62,12 +65,15 @@ const WorkerLogin = () => {
         {/* Left column */}
         <div className='w-full md:w-1/2 px-[8%] py-[6%] flex flex-col justify-between'>
           <header>
-            <div className='title w-full text-5xl md:text-6xl font-semibold tracking-tight mt-[6%] md:mt-[20%] flex'>
-              <h1>Worker</h1>
-              <h1 className='text-white'>Portal</h1>
+            <div className='flex justify-end mt-[2%] md:mt-0'>
+              <LanguageToggle />
+            </div>
+            <div className='title w-full text-5xl md:text-6xl font-semibold tracking-tight mt-[4%] md:mt-[16%] flex flex-wrap gap-x-2'>
+              <h1>{t('Worker')}</h1>
+              <h1 className='text-white'>{t('Portal')}</h1>
             </div>
             <div className='subtitle w-[75%] text-white font-bold text-md opacity-70 leading-5 pl-[2%] mt-2'>
-              <h4>Track your daily tasks and project updates</h4>
+              <h4>{t('Track your daily tasks and project updates')}</h4>
             </div>
           </header>
 
@@ -78,7 +84,7 @@ const WorkerLogin = () => {
           <article className='hidden md:flex w-full mt-6 flex-col items-start font-semibold opacity-80'>
             <button onClick={() => navigate('/')} className='flex items-center gap-2 text-black opacity-70 hover:opacity-100 transition-opacity'>
               <i className='ri-arrow-left-line text-xl'></i>
-              <span>Back to Home</span>
+              <span>{t('Back to Home')}</span>
             </button>
             <p className='text-sm mt-4 opacity-50 text-black'>{copyright}</p>
           </article>
@@ -102,7 +108,7 @@ const WorkerLogin = () => {
                 <input
                   onChange={e => setEmail(e.target.value)}
                   type='email' value={email}
-                  placeholder='Worker email'
+                  placeholder={t('Worker email')}
                   className='bg-white outline-none flex-1 h-full px-4 py-2 text-base font-semibold'
                   required
                 />
@@ -118,23 +124,23 @@ const WorkerLogin = () => {
                 <input
                   onChange={e => setPassword(e.target.value)}
                   type={showPassword ? 'text' : 'password'} value={password}
-                  placeholder='Password'
+                  placeholder={t('Password')}
                   className='bg-white outline-none flex-1 h-full px-4 py-2 text-base font-semibold'
                   required
                 />
-                <button type='button' onClick={() => setShowPassword(p => !p)} className='w-12 bg-white h-full flex items-center justify-center shrink-0'>
+                <button type='button' onClick={() => setShowPassword(p => !p)} aria-label={showPassword ? t('Hide password') : t('Show password')} className='w-12 bg-white h-full flex items-center justify-center shrink-0'>
                   <i className={`${showPassword ? 'ri-eye-off-line' : 'ri-eye-line'} text-xl opacity-55`}></i>
                 </button>
               </div>
             </div>
 
             <div className='w-full h-[10vh] -mt-[9%]'>
-              <CustomButton text={loading ? 'Logging in…' : 'Login'} />
+              <CustomButton text={loading ? t('Logging in…') : t('Login')} />
             </div>
 
             <button type='button' onClick={() => setShowForgot(true)}
               className='text-sm font-semibold text-zinc-700 hover:text-zinc-900 transition-colors text-center -mt-2'>
-              Forgot Password?
+              {t('Forgot Password?')}
             </button>
 
             {error && <p className='text-red-500 font-semibold'>{error}</p>}
@@ -143,7 +149,7 @@ const WorkerLogin = () => {
           <article className='md:hidden w-full mt-8 leading-5 flex flex-col items-center font-semibold opacity-80'>
             <button onClick={() => navigate('/')} className='flex items-center gap-2 text-white opacity-70 hover:opacity-100 transition-opacity'>
               <i className='ri-arrow-left-line text-xl'></i>
-              <span>Back to Home</span>
+              <span>{t('Back to Home')}</span>
             </button>
             <p className='text-sm mt-4 opacity-50 text-black'>{copyright}</p>
           </article>

@@ -7,6 +7,7 @@ import { usePopcard } from '../../context/PopCardContext'
 import AdminNavbar from '../../templates/AdminNavbar'
 import axios from 'axios'
 import { API_BASE } from '../../config.js'
+import TaskSchedule, { ScheduleBadge } from './TaskSchedule.jsx'
 
 const STATUS_OPTIONS = ['not started', 'ongoing', 'completed']
 
@@ -210,6 +211,10 @@ const Task = () => {
   const [loading, setLoading] = useState(false)
   const [lastUpdated, setLastUpdated] = useState(null)
   const [staleProjects, setStaleProjects] = useState([])
+  const [scheduleOverview, setScheduleOverview] = useState([])
+  const [isScheduleOpen, setScheduleOpen] = useState(() => searchParams.get('section') === 'schedule')
+  const [scheduleProjectId, setScheduleProjectId] = useState(() => (searchParams.get('section') === 'schedule' ? searchParams.get('projectId') : null))
+  const scheduleRef = useRef(null)
   const [templates, setTemplates] = useState([])
   const [isTemplateOpen, setTemplateOpen] = useState(false)
   const [editingIdx, setEditingIdx] = useState(-1)
@@ -231,6 +236,21 @@ const Task = () => {
     }
   }
 
+  const fetchScheduleOverview = async () => {
+    try {
+      const { data } = await axios.get(`${API_BASE}/task/schedule-overview`, { withCredentials: true })
+      setScheduleOverview(data.projects || [])
+    } catch (error) {
+      console.error('Failed to fetch schedules', error)
+    }
+  }
+
+  const openSchedule = (projectId) => {
+    setScheduleProjectId(projectId)
+    setScheduleOpen(true)
+    setTimeout(() => scheduleRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100)
+  }
+
   const fetchTemplates = async () => {
     try {
       const { data } = await axios.get(`${API_BASE}/template/all`, { withCredentials: true })
@@ -247,7 +267,7 @@ const Task = () => {
         const ongoing = (data?.projects || []).filter(p => p.status === 'ongoing')
         setProjects(ongoing)
         const paramId = searchParams.get('projectId')
-        if (paramId) {
+        if (paramId && searchParams.get('section') !== 'schedule') {
           const found = ongoing.find(p => p._id === paramId)
           if (found) handleProjectSelect(found)
         }
@@ -260,6 +280,7 @@ const Task = () => {
     }
     fetchProjects()
     fetchStaleProjects()
+    fetchScheduleOverview()
     fetchTemplates()
   }, [])
 
@@ -799,6 +820,51 @@ const Task = () => {
                 </motion.div>
               )}
             </AnimatePresence>
+          </section>
+
+          {/* Schedule: dates, people, timeline */}
+          <section ref={scheduleRef} className='w-full relative z-10 pb-10'>
+            <h1 className='text-xl font-bold mt-[2%]'>Schedule & Timeline :</h1>
+
+            {scheduleOverview.some((p) => p.state === 'delayed') && (
+              <div className='mt-3 space-y-2'>
+                {scheduleOverview.filter((p) => p.state === 'delayed').map((p) => (
+                  <button
+                    key={p.projectId}
+                    type='button'
+                    onClick={() => openSchedule(p.projectId)}
+                    className='w-full flex items-center justify-between gap-3 px-4 py-3 rounded-lg bg-red-50/90 border border-red-200 text-left'
+                  >
+                    <div className='min-w-0'>
+                      <p className='font-semibold text-base truncate'>{p.projectName}</p>
+                      <p className='text-xs font-semibold text-red-700 truncate'>
+                        {p.overdue.length ? `Overdue: ${p.overdue.map((t) => t.name).join(', ')}` : 'Past the handover date'}
+                      </p>
+                    </div>
+                    <ScheduleBadge schedule={p} compact />
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {!isScheduleOpen ? (
+              <div className='px-2 py-2 rounded-lg bg-gradient-to-br mt-[2%] from-[#F7D6F3] to-transparent'>
+                <p>Give tasks start and due dates, choose who does each one, and see if the project is on track.</p>
+                <div
+                  onClick={() => setScheduleOpen(true)}
+                  className='create-button w-[50%] mt-[5%] rounded-lg flex items-center justify-center text-3xl px-1 py-2 text-white bg-[#883bbc] cursor-pointer'
+                >
+                  <i className='ri-calendar-schedule-line'></i>
+                </div>
+              </div>
+            ) : (
+              <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} className='border border-[#883bbc] w-full mt-[5%] backdrop-blur-sm rounded-lg px-3 py-4'>
+                <TaskSchedule key={scheduleProjectId || 'none'} projects={projects} initialProjectId={scheduleProjectId} />
+                <button type='button' onClick={() => { setScheduleOpen(false); setScheduleProjectId(null); fetchScheduleOverview() }} className='w-full mt-3 bg-gradient-to-tl from-[#F7D6F3] to-transparent border border-[#883bbc] rounded-md px-4 py-2.5 font-medium'>
+                  Close
+                </button>
+              </motion.div>
+            )}
           </section>
 
           {/* Stale projects */}

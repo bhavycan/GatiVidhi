@@ -39,6 +39,8 @@ const AdminNavbar = ({ value }) => {
     { label: "Workers",   icon: "ri-user-settings-line",    path: "/admin/worker", needs: "manageWorkers" },
     { label: "Approvals", icon: "ri-checkbox-circle-line",  path: "/admin/approval" },
     { label: "Payments",  icon: "ri-money-rupee-circle-line", path: "/admin/payments", needs: "finance" },
+    { label: "Budget",    icon: "ri-scales-3-line",         path: "/admin/budget", needs: "finance" },
+    { label: "Purchases", icon: "ri-shopping-cart-2-line",  path: "/admin/purchases", needs: "finance" },
     { label: "AR Designs", icon: "ri-box-3-line", path: "/admin/ar" },
     { label: "AI Aspiration", icon: "ri-magic-line", path: "/admin/ai-aspiration" },
     { label: "Team",      icon: "ri-team-line",             path: "/admin/team", needs: "allProjects" },

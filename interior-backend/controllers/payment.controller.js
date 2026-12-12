@@ -1,6 +1,6 @@
 const mongoose = require('mongoose');
 const { paymentModel } = require('../models/paymentModel');
-const { spendingModel } = require('../models/spendingModel');
+const { spendingModel, SPENDING_CATEGORIES } = require('../models/spendingModel');
 const { projectModel } = require('../models/projectModel');
 const { userModel } = require('../models/userModel');
 const sendEmail = require('../utils/emailNotification');
@@ -263,16 +263,32 @@ module.exports.deletePaymentPlanController = async (req, res) => {
 };
 
 // POST /payment/spending — add a spending entry
+// { name, amount, date?, projectId?, category?, room?, notes? } — without a project it is overhead ("General").
 module.exports.addSpendingController = async (req, res) => {
-  const { name, amount, date, projectId, projectName } = req.body;
-  if (!name || !amount) return res.status(400).json({ message: 'name and amount are required' });
+  const { name, amount, date, projectId, category, room, notes } = req.body || {};
+  const value = Number(amount);
+  if (!name || !String(name).trim() || !Number.isFinite(value) || value <= 0) {
+    return res.status(400).json({ message: 'A name and an amount above zero are required' });
+  }
+  if (category && !SPENDING_CATEGORIES.includes(category)) return res.status(400).json({ message: 'Unknown category' });
+  const when = date ? new Date(date) : new Date();
+  if (Number.isNaN(when.getTime())) return res.status(400).json({ message: 'Invalid date' });
   try {
+    let project = null;
+    if (projectId) {
+      if (!mongoose.isValidObjectId(projectId)) return res.status(400).json({ message: 'Invalid project' });
+      project = await projectModel.findById(projectId).select('projectName').lean();
+      if (!project) return res.status(404).json({ message: 'Project not found' });
+    }
     const spending = await spendingModel.create({
-      name: name.trim(),
-      amount: Number(amount),
-      date: date ? new Date(date) : new Date(),
-      projectId: projectId || null,
-      projectName: projectName || 'General',
+      name: String(name).trim().slice(0, 200),
+      amount: Math.round(value * 100) / 100,
+      date: when,
+      projectId: project?._id || null,
+      projectName: project?.projectName || 'General',
+      category: category || 'other',
+      room: String(room || '').trim().slice(0, 80),
+      notes: String(notes || '').trim().slice(0, 500),
     });
     return res.status(201).json({ spending });
   } catch (err) {
@@ -281,10 +297,16 @@ module.exports.addSpendingController = async (req, res) => {
   }
 };
 
-// GET /payment/spendings — get all spending entries (newest first)
+// GET /payment/spendings[?projectId=] — spending entries (newest first)
 module.exports.getSpendingsController = async (req, res) => {
+  const filter = {};
+  if (req.query.projectId) {
+    if (req.query.projectId === 'general') filter.projectId = null;
+    else if (mongoose.isValidObjectId(req.query.projectId)) filter.projectId = req.query.projectId;
+    else return res.status(400).json({ message: 'Invalid project' });
+  }
   try {
-    const spendings = await spendingModel.find().sort({ date: -1 }).lean();
+    const spendings = await spendingModel.find(filter).sort({ date: -1 }).lean();
     return res.status(200).json({ spendings });
   } catch (err) {
     console.error('[SPENDING GET ERROR]', err);
@@ -292,10 +314,17 @@ module.exports.getSpendingsController = async (req, res) => {
   }
 };
 
-// DELETE /payment/spending/:id — remove a spending entry
+// DELETE /payment/spending/:id — remove a spending entry. Entries booked by receiving a
+// purchase order are changed through the order (mark it "ordered" again).
 module.exports.deleteSpendingController = async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: 'Not found' });
   try {
-    await spendingModel.findByIdAndDelete(req.params.id);
+    const spending = await spendingModel.findById(req.params.id).select('purchaseOrderId notes').lean();
+    if (!spending) return res.status(404).json({ message: 'Not found' });
+    if (spending.purchaseOrderId) {
+      return res.status(409).json({ message: `This cost comes from a received purchase order. Undo "received" on the order in Purchases to remove it.` });
+    }
+    await spendingModel.deleteOne({ _id: req.params.id });
     return res.status(200).json({ message: 'Deleted' });
   } catch (err) {
     console.error('[SPENDING DELETE ERROR]', err);

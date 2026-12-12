@@ -7,7 +7,7 @@ mobile-first app serves three roles that share a single backend:
 |------|--------------|--------------|
 | **Team** (owner / manager / designer) | `/admin/*` | Creates clients & projects, plans tasks, posts daily updates, requests approvals, sends quotations, tracks payments + invoices, chats with clients, manages workers, materials, templates, AR models, reports. Designers only see the projects they are assigned to (see "Team accounts") |
 | **Client** (homeowner) | `/user/*` | Follows their single project: dashboard, daily updates, gallery, progress, approvals, quotations (accept / request changes), payments with invoices + receipts, weekly AI reports, design PDF + 3D/AR, tickets, chat with the team, AI chatbot |
-| **Worker** (site staff) | `/worker/*` | Submits daily site photos/videos for the project they are assigned to |
+| **Worker** (site staff) | `/worker/*` | Checks in/out on site, submits daily site photos/videos for their assigned projects (one or more), sees tasks given to them; English or Hindi |
 
 The former browser-only admin panel (`admin-desktop/`) was removed; the mobile app's `/admin/*`
 screens are the only admin UI.
@@ -81,7 +81,7 @@ Optional — features degrade with a warning: `CLOUDINARY_*` (uploads), `SMTP_US
 (Brevo email; without them `sendEmail` fails fast), `AI_API_KEY`/`GEMINI_MODEL` (chatbot + reports), `GEMINI_IMAGE_MODEL`/`GEMINI_IMAGE_FALLBACK_MODEL` (AI Aspiration), `CLIENT_APP_URL` (links in emails),
 `VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY`/`VAPID_SUBJECT` (web push), `FIREBASE_SERVICE_ACCOUNT` (native app push),
 document settings `COMPANY_GSTIN`, `COMPANY_LOGO_URL`, `PAYMENT_DETAILS`, `QUOTATION_TERMS`, `INVOICE_NOTE`,
-`DEFAULT_TAX_PERCENT`, `QUOTATION_VALID_DAYS`, `QUOTATION_PREFIX`/`INVOICE_PREFIX`/`RECEIPT_PREFIX`
+`DEFAULT_TAX_PERCENT`, `QUOTATION_VALID_DAYS`, `QUOTATION_PREFIX`/`INVOICE_PREFIX`/`RECEIPT_PREFIX`/`PURCHASE_ORDER_PREFIX`
 (multi-line values use `|` between lines), `CORS_ORIGINS` (extra origins, comma separated),
 `TRUST_PROXY` (default 1 = behind a PaaS proxy), `PORT`.
 The studio owner's account is created on first boot from `ADMIN_EMAIL`/`ADMIN_SECRET` (`utils/adminSeederScript.js`)
@@ -137,7 +137,7 @@ buttons the role can't use (the API enforces the same rules).
 
 **Ownership** — client endpoints never trust ids from the request for authorization: they resolve
 `req.user.email → user → project` and check the resource belongs to that project (approvals, task list,
-AR designs, notifications). Workers may only post updates to their `assignedProjectId`.
+AR designs, notifications). Workers may only post updates (and check in) to projects in their `assignedProjectIds`.
 
 **Sockets** (`config/socketio.js`) — authenticated from the same cookies during the handshake; clients
 must connect with `withCredentials: true` (use `createSocket` on the frontend). `auth.role` only selects
@@ -204,6 +204,49 @@ Pickers use `components/common/AnimatedDropdown.jsx` (the app's own dropdown) in
 opens the phone's system picker.
 An accepted quotation's "Payment plan" button opens Payments with the total pre-filled.
 
+**Budget vs actual** (`/budget`, `controllers/budget.controller.js`, page `/admin/budget`, finance roles) — per project:
+contract value = accepted quotations' totals (else the payment plan total), revenue = accepted quotations before GST
+(subtotal − discount), spent = the project's `spending` rows, committed = purchase orders still `ordered`, profit = revenue − spent,
+projected profit also subtracts committed; optional internal `project.costBudget` (`select: false`, so it never reaches client
+reads — always ask for `'+costBudget'`). Flags: over-budget, loss, no-contract. Breakdowns by spending `category`
+(`SPENDING_CATEGORIES`: material, labour, contractor, transport, design, other) and by room (quoted items vs spending `room`).
+`GET /budget/overview` (+ `overhead` = spending without a project), `GET|PUT /budget/project/:projectId`.
+Spending: `POST /payment/spending {name, amount, date?, projectId?, category?, room?, notes?}`, `GET /payment/spendings?projectId=`.
+
+**Vendors & purchase orders** (`/purchase`, `controllers/purchase.controller.js`, page `/admin/purchases`, finance roles) —
+`vendor` docs; `purchaseorder` (number `PO/26-27/0001`, vendor details copied onto the order, items by room, GST, server totals).
+Life cycle draft → ordered → received; draft/ordered → cancelled; only drafts are editable, only drafts/cancelled deletable.
+Marking **received** books the cost as spending rows (one per room, GST spread, `purchaseOrderId` set, category from the order);
+"undo received" (back to ordered) deletes them. Spending rows with a `purchaseOrderId` can't be deleted by hand (409).
+`GET /purchase/quotation-items/:projectId` gives accepted-quotation items **without rates** (those are selling prices) to start an
+order from. Document: `GET /purchase/orders/:id/document?format=pdf|xlsx|docx` (`describePurchaseOrder`). Vendors and orders
+are kept when a project is deleted (they store the project name).
+
+**Task schedule** (`utils/schedule.js#computeSchedule`) — task entries have optional `plannedStart`, `dueDate` (date-only, UTC
+midnight) and an assignee (`assigneeType` admin | worker, `assigneeId`, `assigneeName`; must be an owner/manager, on the project's
+team, or a worker assigned to it — `GET /task/assignees/:projectId`). `POST /task/update` keeps schedule fields a task leaves out
+(`undefined`), `null` clears them; newly assigned people are notified (`notifyWorker` / `notifyAdmin`). The schedule (state
+on-track | delayed | completed | unplanned, `delayDays` = oldest overdue task or days past `estimatedEndDate` with work open,
+overdue / dueSoon / upcoming) is attached to `GET /task/:projectId`, `POST /task/update` and the client's `GET /task/client/...`
+(client copy has no assignee names); `GET /task/schedule-overview` lists every ongoing project the admin can see, most delayed
+first. "Today" is India time (`utils/dates.js`). App: Task screen → "Schedule & Timeline" (`TaskSchedule.jsx`, opened by
+`/admin/task?section=schedule&projectId=`), client progress popup (`TaskTree.jsx`).
+
+**Workers on several sites & attendance** — `worker.assignedProjectIds[]` (the old single `assignedProjectId`/`assignedClientId`
+are moved over on boot by `utils/migrations.js`). `POST /worker/assign-project` adds (no second notification), `POST
+/worker/unassign-project` removes one. `attendance` rows: one per worker + project + India-time `day`, created by
+`POST /worker/attendance/check-in`, by sending site photos (`source: photos`, `photoUploads` counted) or by a team member
+(`POST /worker/attendance/team {workerId, projectId, day}`, manageWorkers; `DELETE /worker/attendance/team/:id`); `check-out`
+sets `checkOutAt`. Worker: `GET /worker/attendance/today|mine?month=`, `GET /worker/tasks` (open tasks assigned to them). Team:
+`GET /worker/attendance/team?month=|day=&workerId=` (scoped to the admin's projects); `GET /worker/all` includes `today`.
+Attendance is kept when a project is deleted.
+
+**Worker language** (`src/worker/i18n.js`, `LanguageToggle.jsx`) — worker screens only, English/Hindi, choice in localStorage
+(`worker-lang`). `t(englishText, vars)` looks the English text up in the Hindi dictionary (falls back to English), so add new
+worker strings to `HI` keyed by their English text; server messages and notification texts shown to workers go through `t` too
+(patterns in `HI_PATTERNS`). Shared components the worker sees (`ImagePickerSheet`, `PushPrompt`, `PushSettings`,
+`ForgotPassword`) take an optional `t` prop and default to English. Dates use `Intl` with `hi-IN`/`en-IN`.
+
 **AI** (`config/gemini.js`, lazy client; `GEMINI_MODEL` default `gemini-3.5-flash`, retries 429/5xx and falls back to
 `GEMINI_FALLBACK_MODEL` = `gemini-flash-latest` when the main model is retired/overloaded) — `generateReply` for the chatbot (project data in the system
 prompt, last 6 turns of history) and `generateReport`. `utils/aiReportGeneration.js`:
@@ -233,22 +276,24 @@ dashboards show it next to the greeting, the admin menu next to the name.
 ## Data model (Mongoose, `interior-backend/models`)
 
 - `user` (client), `admin` (team member: `teamRole` owner | manager | designer, `lastLoginAt`), `worker`
-  (`assignedProjectId`, `assignedClientId`, embedded `notifications`).
+  (`assignedProjectIds[]`, embedded `notifications`), `attendance` (worker + project + day).
 - `project` — **exactly one per client** (enforced in `projectCreateController`; the whole client side
   uses `projectModel.findOne({ clientId })`). `projectName` is unique and is also used as a lookup key
   (`POST /update/create` takes `projectName`). Holds embedded client `notifications[]` (`type`: update | task |
   ticket | report | approval | payment | quotation), specs (`squareFeet`, `totalRooms`), `designPdfUrl`, `modelGlbUrl`,
-  `status` (ongoing | on-hold | completed | cancelled) and `team[]` (admin ids of the designers/managers on it).
+  `status` (ongoing | on-hold | completed | cancelled), `team[]` (admin ids of the designers/managers on it) and the internal
+  `costBudget` (`select: false`).
   Marking a project completed deletes its chat history.
 - `dailyupdate` (`updateModel`) — admin-posted update: images, videos, workDone/workLeft/notes, `task`, `activeRooms`.
 - `workerupdate` — worker submission; admin reviews it in Daily Update ("use" copies photos into the form, "retake" notifies the worker).
-- `tasklist` — one per project, ordered `tasks[{ name, status, date }]`. `date` = when the task entered its
+- `tasklist` — one per project, ordered `tasks[{ name, status, date, plannedStart, dueDate, assigneeType, assigneeId, assigneeName }]`. `date` = when the task entered its
   current status and is preserved across saves; "overdue/due tasks" on the admin side means *started but not completed*.
   Only newly completed tasks notify the client. Task templates: 6 built-ins in `template.controller.js` + custom `template` docs.
 - `approval` — admin request (title, priority, images, note) → client approves/rejects once; `projectName` is denormalised.
 - `payment` — one plan per project with `installments[]` (+ `invoiceNumber`, `receiptNumber`; client view:
   `GET /payment/my` → `/user/payments`; creating a plan and marking an installment paid notify the client);
-  `spending` — expense log (kept when a project is deleted).
+  `spending` — cost log with `category`, `room`, optional `purchaseOrderId` (kept when a project is deleted); `vendor`,
+  `purchaseorder` (see Vendors & purchase orders).
 - `quotation` (see above), `counter` (document number sequences), `pushsubscription` (push devices per role),
   `adminnotification` (team activity feed, see Notifications).
 - `report` (weekly AI summary, `PublishedDate`), `comment` (= support **ticket**), `directmessage`, `chatmessage` (AI),
@@ -302,12 +347,15 @@ every related collection and Cloudinary asset and unassigns workers. Use it for 
 1. Admin creates a **client** (credentials emailed) → a **project** for that client (welcome update + report created).
 2. Admin adds project specs, design **PDF** and **3D model** (Project → Additional Information) and **AR designs**.
 3. Admin builds the **task list** (from a template) and updates task statuses → client Progress/Task widgets.
-4. Admin creates a **worker** and assigns the project → worker submits daily **photos/videos**.
+3b. Admin gives tasks **dates and people** (Schedule & Timeline) → the team and client see on track / delayed.
+4. Admin creates a **worker** and assigns one or more projects → worker **checks in**, submits daily **photos/videos**.
 5. Admin composes the **daily update** (reusing worker media, tagging task + active rooms) → client notified.
 6. Admin raises **approvals** → client approves/rejects with a note → admin notification.
 7. The designer prices the work in a **quotation** → client accepts or requests changes (revisions) in the app.
    The accepted total becomes the **payment plan**; installments get PDF **invoices** and, once marked paid,
-   **receipts**; reminders by email; spendings tracked.
+   **receipts**; reminders by email.
+7b. Costs: **purchase orders** to vendors (from the accepted quotation's items) and other **spendings** by category/room;
+   **Budget** shows contract vs cost vs collected and the projected profit per project.
 8. Every Monday (or on demand from Reports) an **AI weekly report** is published and emailed.
 9. Client raises **tickets** (Tickets page or dashboard "Having Issue?") and **chats** with the admin;
    updates, approvals and tickets can be referenced inside chat messages.

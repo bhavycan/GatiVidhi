@@ -14,6 +14,7 @@ const connectDb = require('./config/mongoose');
 const connectCloudinary = require('./config/cloudinary');
 const connectSocket = require('./config/socketio');
 const adminSeederScript = require('./utils/adminSeederScript');
+const { runMigrations } = require('./utils/migrations');
 const emailCron = require('./cron/emailCron');
 
 const userRoute = require('./routes/userRoute');
@@ -34,6 +35,8 @@ const arRoute = require('./routes/arRoute');
 const pushRoute = require('./routes/pushRoute');
 const quotationRoute = require('./routes/quotationRoute');
 const aiImageRoute = require('./routes/aiImageRoute');
+const budgetRoute = require('./routes/budgetRoute');
+const purchaseRoute = require('./routes/purchaseRoute');
 
 const app = express();
 const server = http.createServer(app);
@@ -48,7 +51,7 @@ const io = socketIo(server, {
   cors: { origin: ORIGINS, credentials: true, methods: ['GET', 'POST'] },
 });
 
-connectDb();
+connectDb().then(runMigrations);
 adminSeederScript();
 connectCloudinary();
 connectSocket(io);
@@ -98,6 +101,8 @@ app.use('/ar', arRoute);
 app.use('/push', pushRoute);
 app.use('/quotation', quotationRoute);
 app.use('/ai-image', aiImageRoute);
+app.use('/budget', budgetRoute);
+app.use('/purchase', purchaseRoute);
 
 app.use((req, res) => res.status(404).send('Not found'));
 
